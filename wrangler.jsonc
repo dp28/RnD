@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rnd-home",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-05",
+  "workers_dev": false,
+  "routes": [{ "pattern": "rnd.djpdev.com", "custom_domain": true }],
+  "preview_urls": false,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "HOUSEHOLD", "class_name": "Household" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Household"] }],
+  "vars": { "APP_NAME": "RnD" },
+  "observability": { "enabled": false },
+}
