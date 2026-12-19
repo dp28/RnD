@@ -1,3 +1,4 @@
+import { importSchema, planImport, type ImportFile } from "./bookImport";
 import { useEffect, useState } from "react";
 import { ChevronRight, LockKeyhole, Plus } from "lucide-react";
 import { schemas, type Book, type Entry, type Table } from "./book";
@@ -73,6 +74,9 @@ export function AddressBook() {
   const [onlyMe, setOnlyMe] = useState(false);
   const [selected, select] = useState("");
   const [query, search] = useState("");
+  const [importing, setImporting] = useState(false);
+  const [incoming, setIncoming] = useState<ImportFile>();
+  const [receipt, setReceipt] = useState("");
   const [editor, edit] = useState<Editor>();
   const [error, report] = useState("");
   const [busy, wait] = useState(false);
@@ -148,6 +152,147 @@ export function AddressBook() {
         )}
       </>
     );
+  if (importing) {
+    let plan: ReturnType<typeof planImport> | undefined,
+      problem = "";
+    if (incoming) {
+      try {
+        plan = planImport(incoming, book);
+      } catch (e) {
+        problem = e instanceof Error ? e.message : "Review the file.";
+      }
+    }
+    const count = plan
+      ? plan.People.length + plan.Addresses.length + plan.Gifts.length
+      : 0;
+    const needsPrivate = incoming?.private && !book.privateGifts;
+    return (
+      <div className="book">
+        <h3>Import people & gifts</h3>
+        <label>
+          Choose an RnD JSON file
+          <input
+            className="text-field"
+            type="file"
+            accept=".json,application/json"
+            disabled={busy}
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              setIncoming(undefined);
+              report("");
+              if (!file) return;
+              if (file.size > 750000)
+                return report("Choose a file under 750 KB.");
+              wait(true);
+              try {
+                setIncoming(importSchema.parse(JSON.parse(await file.text())));
+              } catch {
+                report("Choose a valid RnD address book JSON file.");
+              } finally {
+                wait(false);
+              }
+            }}
+          />
+        </label>
+        {problem && <p role="alert">{problem}</p>}
+        {plan && incoming && (
+          <>
+            <strong>
+              {incoming.private
+                ? "Only me · Private gifts"
+                : "Shared with everyone in this household"}
+            </strong>
+            <p>
+              {plan.People.length} new people · {plan.Addresses.length}{" "}
+              addresses · {plan.Gifts.length} gifts
+            </p>
+            {plan.matches.length > 0 && (
+              <p>
+                Link to existing contacts with matching names:{" "}
+                {plan.matches.join(", ")}
+              </p>
+            )}
+            <small>
+              Existing records will stay unchanged. Previously imported records
+              are skipped.
+            </small>
+            <details>
+              <summary>Review additions</summary>
+              {incoming.People.map((p) => {
+                const id = plan.links.get(p.id);
+                const items = [...plan.Addresses, ...plan.Gifts].filter(
+                  (row) => row.personId === id,
+                );
+                if (!items.length && !plan.People.some((row) => row.id === id))
+                  return null;
+                return (
+                  <div key={p.id} className="book-row">
+                    <strong>{p.name}</strong>
+                    {items.map((row) => (
+                      <small key={row.id}>
+                        {"address" in row
+                          ? [row.address, row.country, row.start, row.end]
+                              .filter(Boolean)
+                              .join(" · ")
+                          : [row.name, row.status, row.notes]
+                              .filter(Boolean)
+                              .join(" · ")}
+                      </small>
+                    ))}
+                  </div>
+                );
+              })}
+            </details>
+            {needsPrivate && (
+              <SheetSetup
+                personal
+                enabled={!!book.setupEnabled}
+                busy={busy}
+                check={() => load()}
+              />
+            )}
+            {!count && <p>Nothing new to import.</p>}
+          </>
+        )}
+        {warning}
+        <div className="book-line">
+          <button
+            className="secondary-button"
+            disabled={busy}
+            onClick={() => {
+              setImporting(false);
+              setIncoming(undefined);
+              report("");
+            }}
+          >
+            Cancel
+          </button>
+          <button
+            className="primary-button"
+            disabled={busy || !count || needsPrivate}
+            onClick={async () => {
+              if (incoming && (await load(incoming))) {
+                setReceipt(
+                  incoming.private
+                    ? "Private gift import complete."
+                    : "Shared import complete.",
+                );
+                setIncoming(undefined);
+                setImporting(false);
+                search("");
+              }
+            }}
+          >
+            {busy
+              ? "Please wait…"
+              : incoming?.private
+                ? "Import privately"
+                : "Import to shared book"}
+          </button>
+        </div>
+      </div>
+    );
+  }
   if (editor) {
     const { table, entry, personal } = editor;
     const isPrivate = !!personal || (table === "Gifts" && !entry && onlyMe);
@@ -314,6 +459,17 @@ export function AddressBook() {
             Add person
           </button>
         </div>
+        <button
+          className="secondary-button"
+          onClick={() => {
+            setImporting(true);
+            setReceipt("");
+            report("");
+          }}
+        >
+          Import file
+        </button>
+        {receipt && <p role="status">{receipt}</p>}
         {book.People.length > 0 && (
           <input
             className="text-field"
