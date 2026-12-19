@@ -49,6 +49,15 @@ const cell = (v: string | number | boolean) => ({
 export const rowData = (headers: readonly string[], row: Row) => ({
   values: headers.map((h) => cell(row[h] ?? "")),
 });
+export class SheetsError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 export class SheetStore {
   private token?: { value: string; expires: number };
   constructor(private env: GoogleEnv) {}
@@ -105,14 +114,17 @@ export class SheetStore {
     );
     if (!res.ok) {
       if (res.status === 429)
-        throw new Error(
+        throw new SheetsError(
+          res.status,
           "Google is busy. Your changes are safe on this device; sync will retry.",
         );
       if (res.status === 403 || res.status === 404)
-        throw new Error(
+        throw new SheetsError(
+          res.status,
           "Cannot access the Sheet. Enable Sheets API and share the spreadsheet with the service account.",
         );
-      throw new Error(
+      throw new SheetsError(
+        res.status,
         `Google Sheets request failed (${res.status}). Changes will retry safely.`,
       );
     }

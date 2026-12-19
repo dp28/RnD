@@ -1,5 +1,5 @@
 import { setup, setupEnabled, callbackPath } from "./setup";
-import { ConfigStore, type Routes } from "./config";
+import { ConfigStore, configMessage, type Routes } from "./config";
 import { bookRequest } from "./book";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
@@ -171,14 +171,8 @@ export class Household {
             request.method === "POST" || path === "/api/book",
           )
         : { shopping: this.env.GOOGLE_SHEET_ID!, privateGifts: new Map() };
-    } catch {
-      return json(
-        {
-          error:
-            "Check configuration spreadsheet setup, access and unique feature links.",
-        },
-        503,
-      );
+    } catch (error) {
+      return json({ error: configMessage(error) }, 503);
     }
     if (path === "/api/config")
       return json({

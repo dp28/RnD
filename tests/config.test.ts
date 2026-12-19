@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { parseConfig } from "../worker/config";
+import { parseConfig, configMessage } from "../worker/config";
 import { Household, type Env } from "../worker";
-import { SheetStore } from "../worker/sheets";
+import { SheetStore, SheetsError } from "../worker/sheets";
 import { seedState } from "../src/model";
 afterEach(() => vi.restoreAllMocks());
 const base = [
@@ -88,4 +88,33 @@ it("refreshes routing on writes and keeps config and personal links server-side"
   rows[1] = ["shopping", "config"];
   expect((await post()).status).toBe(503);
   expect(reads).toEqual(["shop", "next"]);
+});
+
+it("accepts copied multi-account URLs, formatted headers and empty optional rows", () => {
+  expect(
+    parseConfig(
+      [
+        [" Feature ", "Spreadsheet"],
+        [
+          "shopping",
+          "https://docs.google.com/spreadsheets/u/2/d/shop/edit?gid=0",
+        ],
+        ["people"],
+        ["private-gifts:a@b", ""],
+      ],
+      "cfg",
+    ).shopping,
+  ).toBe("shop");
+});
+it("explains setup failures without disclosing IDs, API responses or addresses", () => {
+  expect(configMessage(new SheetsError(400, "sensitive"))).toContain(
+    "Config!A:B",
+  );
+  expect(configMessage(new SheetsError(403, "sensitive"))).toContain(
+    "CONFIG_SHEET_ID",
+  );
+  expect(configMessage(new Error("sensitive"))).not.toContain("sensitive");
+  expect(() =>
+    parseConfig([...base, ["private-gifts:a@b", "bad link"]], "cfg"),
+  ).toThrow(/Config!B3/);
 });
