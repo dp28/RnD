@@ -2,7 +2,7 @@
   "id": "/",
   "name": "RnD",
   "short_name": "RnD",
-  "description": "A little less to remember.",
+  "description": "Create shopping lists, share them and check off items offline.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

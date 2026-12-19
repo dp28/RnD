@@ -75,7 +75,7 @@ test("compact shopping flow, clear/undo, history, categories, lists and theme", 
   await expect(
     page.getByRole("button", { name: "Pets", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "All set" }).click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
   await page
     .locator(".list-mobile-tabs")
     .getByRole("button", { name: "New list", exact: true })
@@ -143,10 +143,16 @@ test("offline reload retains edits and reconnect syncs to a second device withou
   await page
     .getByRole("checkbox", { name: "Complete Milk", exact: true })
     .click();
+  // The app renders completion after the IndexedDB write finishes.
+  await expect(page.locator(".item-row.done")).toContainText("Milk");
   await page.reload();
   await expect(page.locator(".item-name", { hasText: "Bread" })).toBeVisible();
   await expect(page.locator(".item-row.done")).toContainText("Milk");
   await add(other, "Eggs");
+  // Only the reconnecting device should consume the simulated lost response.
+  await expect(
+    other.getByText("All changes synced", { exact: true }),
+  ).toBeVisible();
 
   await server.loseResponse();
   await context.setOffline(false);
