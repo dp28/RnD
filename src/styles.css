@@ -120,6 +120,7 @@ button:hover {
   z-index: 20;
 }
 .sidebar-brand {
+  margin-bottom: 32px;
   padding: 0 12px;
   display: flex;
   justify-content: space-between;
@@ -149,39 +150,6 @@ button:hover {
   width: 29px;
   height: 29px;
   border-radius: 8px;
-}
-.space-label {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  margin: 38px 10px 34px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.1px;
-}
-.space-label small {
-  display: block;
-  font-size: 11px;
-  font-weight: 400;
-  color: var(--muted);
-  margin-top: 4px;
-}
-.space-avatar {
-  width: 33px;
-  height: 33px;
-  display: grid;
-  place-content: center;
-  grid-auto-flow: column;
-  align-items: center;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  font-size: 9px;
-  letter-spacing: 0;
-}
-.space-avatar span {
-  font-size: 7px;
-  margin: 0 1px;
 }
 .nav-heading {
   display: flex;
@@ -261,18 +229,6 @@ button:hover {
   border-top: 1px solid var(--line);
   padding-top: 22px;
 }
-.note-spark {
-  font-size: 35px;
-  font-weight: 300;
-  color: #91a17a;
-}
-.sidebar-note p {
-  font-family: Georgia, serif;
-  font-size: 20px;
-  line-height: 1.35;
-  letter-spacing: -0.3px;
-  margin: 11px 0 15px;
-}
 .sidebar-note small {
   font-size: 10px;
   color: var(--muted);
@@ -286,14 +242,6 @@ button:hover {
   width: 100%;
   color: var(--muted);
   border-top: 1px solid var(--line);
-}
-.private-label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 10px;
-  color: var(--muted);
-  padding: 10px 12px 0;
 }
 .status-dot {
   width: 6px;
@@ -353,31 +301,10 @@ main {
   margin: 0 auto;
   padding: 40px 0 22px;
 }
-.page-intro {
-  position: relative;
-  margin-bottom: 29px;
-}
-.eyebrow {
-  font-size: 9px;
-  letter-spacing: 2px;
-  color: var(--muted);
-  font-weight: 600;
-  margin-bottom: 10px;
-}
-.page-intro > p {
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 27px;
-  letter-spacing: -0.65px;
-}
-.page-intro > p > span {
-  color: #91a17a;
-}
 .intro-date {
-  position: absolute;
-  right: 0;
-  bottom: 4px;
+  margin: 0 4px 16px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 .list-panel {
   border: 1px solid var(--line);
@@ -737,20 +664,6 @@ main {
   margin-top: 19px;
   gap: 15px;
 }
-.below-list > span {
-  display: flex;
-  gap: 7px;
-  align-items: center;
-}
-.below-list .status-dot {
-  width: 4px;
-  height: 4px;
-}
-.little-flower {
-  font-size: 20px;
-  color: #9eae8b;
-  line-height: 12px;
-}
 .empty-state {
   text-align: center;
   padding: 45px 20px 65px;
@@ -1087,10 +1000,6 @@ main {
   padding-top: 21px;
   margin-top: 17px;
 }
-.settings-brand > span:last-child {
-  font-size: 10px;
-  color: var(--muted);
-}
 .category-manager {
   margin-top: -8px;
 }
@@ -1173,9 +1082,6 @@ main {
   .main-content {
     padding-top: 55px;
   }
-  .page-intro {
-    margin-bottom: 36px;
-  }
   .topbar {
     padding: 0 6.5%;
   }
@@ -1190,13 +1096,6 @@ main {
   }
   .main-content {
     width: calc(100% - 44px);
-  }
-  .page-intro > p {
-    font-size: 24px;
-  }
-  .intro-date {
-    position: static;
-    margin-top: 12px;
   }
   .toast {
     left: calc(50% + 105px);
@@ -1231,9 +1130,6 @@ main {
   .mobile-only {
     display: inline-flex;
   }
-  .desktop-only {
-    display: none !important;
-  }
   .topbar {
     height: 62px;
     padding: 0 15px;
@@ -1262,21 +1158,6 @@ main {
   .main-content {
     width: calc(100% - 28px);
     padding: 25px 0 max(24px, env(safe-area-inset-bottom));
-  }
-  .page-intro {
-    margin: 0 5px 23px;
-  }
-  .eyebrow {
-    font-size: 8px;
-    letter-spacing: 1.8px;
-    margin-bottom: 9px;
-  }
-  .page-intro > p {
-    font-size: 25px;
-  }
-  .intro-date {
-    font-size: 9px;
-    margin-top: 9px;
   }
   .list-panel {
     border-radius: 13px;
@@ -1463,19 +1344,5 @@ main {
 @media (max-width: 700px) {
   .main-content {
     padding-top: 17px;
-  }
-  .page-intro {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 15px;
-    gap: 8px;
-  }
-  .page-intro > p {
-    display: none;
-  }
-  .page-intro .eyebrow,
-  .page-intro .intro-date {
-    margin: 0;
   }
 }

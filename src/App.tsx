@@ -11,7 +11,6 @@ import {
   ArrowUpRight,
   Check,
   ChevronDown,
-  ChevronRight,
   Circle,
   CloudOff,
   Download,
@@ -182,7 +181,7 @@ export function App() {
           : status === "login"
             ? "Sign in to sync"
             : status === "loading"
-              ? "Opening your space"
+              ? "Loading lists"
               : "Saved on this device";
   const syncIcon =
     status === "syncing" || status === "loading" ? (
@@ -224,14 +223,6 @@ export function App() {
             <X size={20} />
           </button>
         </div>
-        <div className="space-label">
-          <span className="space-avatar">
-            R<span>+</span>D
-          </span>
-          <div>
-            Your shared space<small>A little less to remember.</small>
-          </div>
-        </div>
         <div className="nav-heading">
           <span>YOUR LISTS</span>
           <button
@@ -266,15 +257,9 @@ export function App() {
         </button>
         <div className="sidebar-bottom">
           <div className="sidebar-note">
-            <span className="note-spark">✳</span>
-            <p>
-              Less mental clutter.
-              <br />
-              More room for life.
-            </p>
             <small>
               {activeLists.length} {activeLists.length === 1 ? "list" : "lists"}{" "}
-              · {totalRemaining} things to pick up
+              · {totalRemaining} remaining
             </small>
           </div>
           <button
@@ -282,11 +267,8 @@ export function App() {
             onClick={() => setModal("settings")}
           >
             <Settings2 size={18} />
-            <span>Settings & appearance</span>
+            <span>Settings &amp; appearance</span>
           </button>
-          <div className="private-label">
-            <span className="status-dot" /> Just the two of you
-          </div>
         </div>
       </aside>
       {mobileLists && (
@@ -306,8 +288,6 @@ export function App() {
             >
               <Menu size={20} />
             </button>
-            <span className="desktop-only">Your home</span>
-            <ChevronRight size={14} className="desktop-only" />
             <span>Shopping lists</span>
           </div>
           <div className="topbar-right">
@@ -335,18 +315,12 @@ export function App() {
           </div>
         </header>
         <div className="main-content">
-          <div className="page-intro">
-            <div className="eyebrow">EVERYDAY, TOGETHER</div>
-            <p>
-              A little less to remember<span>.</span>
-            </p>
-            <div className="intro-date">
-              {new Date().toLocaleDateString("en-GB", {
-                weekday: "long",
-                day: "numeric",
-                month: "long",
-              })}
-            </div>
+          <div className="intro-date">
+            {new Date().toLocaleDateString("en-GB", {
+              weekday: "long",
+              day: "numeric",
+              month: "long",
+            })}
           </div>
           {data.ready &&
             (status === "setup" ||
@@ -358,10 +332,10 @@ export function App() {
                 <div>
                   <strong>
                     {status === "login"
-                      ? "A quick sign-in is needed"
+                      ? "Sign in to sync"
                       : data.storageError
-                        ? "Device storage needs attention"
-                        : "Your shared connection needs attention"}
+                        ? "Device storage unavailable"
+                        : "Unable to sync"}
                   </strong>
                   <p>{data.message}</p>
                 </div>
@@ -407,7 +381,7 @@ export function App() {
           )}
           {!data.ready ? (
             <div className="loading-state">
-              <LoaderCircle className="spin" /> Opening your space…
+              <LoaderCircle className="spin" /> Loading lists…
             </div>
           ) : list ? (
             <section className="list-panel" aria-labelledby="list-title">
@@ -417,11 +391,7 @@ export function App() {
                 </div>
                 <div className="list-title-block">
                   <h1 id="list-title">{list.name}</h1>
-                  <p>
-                    {items.length
-                      ? `${items.length - done} to pick up${done ? ` · ${done} in the basket` : ""}`
-                      : "Make room for a fresh list."}
-                  </p>
+                  {items.length > 0 && <p>{items.length - done} remaining</p>}
                 </div>
                 <button
                   className="icon-button"
@@ -458,9 +428,7 @@ export function App() {
               <div className="list-toolbar">
                 <span>
                   <span className="tiny-dot" />{" "}
-                  {items.length
-                    ? `${items.length} ${items.length === 1 ? "item" : "items"}`
-                    : "Your list starts here"}
+                  {items.length} {items.length === 1 ? "item" : "items"}
                 </span>
                 <button onClick={() => setModal("categories")}>
                   <Settings2 size={14} /> Arrange categories
@@ -544,12 +512,8 @@ export function App() {
                     <ShoppingBasket size={44} strokeWidth={1.2} />
                     <span />
                   </div>
-                  <h2>A fresh start.</h2>
-                  <p>
-                    Add your first item above.
-                    <br />
-                    We’ll remember the little things for next time.
-                  </p>
+                  <h2>No items yet</h2>
+                  <p>Enter an item above or choose one below.</p>
                   <div className="empty-shortcuts">
                     {["Milk", "Eggs", "Bananas"].map((name) => (
                       <button
@@ -581,22 +545,14 @@ export function App() {
                   </div>
                 </div>
               )}
-              <footer className="list-footer">
-                <span>
-                  {done > 0 ? (
-                    <>
-                      <span className="completion-ring">
-                        <Check size={12} />
-                      </span>
-                      {done} of {items.length} picked up
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles size={14} /> One less thing on your mind.
-                    </>
-                  )}
-                </span>
-                {done > 0 && (
+              {done > 0 && (
+                <footer className="list-footer">
+                  <span>
+                    <span className="completion-ring">
+                      <Check size={12} />
+                    </span>
+                    {done} of {items.length} picked up
+                  </span>
                   <button
                     className="clear-button"
                     disabled={data.storageError}
@@ -604,12 +560,12 @@ export function App() {
                   >
                     <Trash2 size={14} /> Clear completed
                   </button>
-                )}
-              </footer>
+                </footer>
+              )}
             </section>
           ) : (
             <div className="empty-state">
-              <h1>Your space is ready.</h1>
+              <h1>No active lists</h1>
               <button
                 className="primary-button"
                 onClick={() => setModal("new-list")}
@@ -618,17 +574,9 @@ export function App() {
               </button>
             </div>
           )}
-          <div className="below-list">
-            <span>
-              <span className="status-dot" />
-              {status === "offline"
-                ? "Works offline. Syncs when you’re back."
-                : "Shared lists. A lighter everyday."}
-            </span>
-            <span className="desktop-only">
-              Made for your home <span className="little-flower">✳</span>
-            </span>
-          </div>
+          {status === "offline" && (
+            <div className="below-list">Changes sync when you reconnect.</div>
+          )}
         </div>
       </main>
       {notice && (
@@ -655,8 +603,7 @@ export function App() {
       )}
       {modal === "new-list" && (
         <NameDialog
-          title="A list for anything."
-          subtitle="The weekly shop, a weekend away, a project at home."
+          title="New list"
           label="List name"
           placeholder="e.g. Weekend away"
           submit="Create list"
@@ -693,8 +640,7 @@ export function App() {
       )}
       {modal === "settings" && (
         <Modal
-          title="Make yourself at home."
-          subtitle="A few small things, just how you like them."
+          title="Settings"
           onClose={() => setModal(null)}
         >
           <div className="settings-section">
@@ -724,7 +670,7 @@ export function App() {
                 <p>
                   {config?.ai
                     ? "For unfamiliar items. Sends the item name and category names to Gemini."
-                    : "History and grocery rules already work offline. Connect a Gemini API key to add AI."}
+                    : "AI is unavailable. Offline suggestions still work."}
                 </p>
               </div>
               <input
@@ -739,7 +685,7 @@ export function App() {
             </label>
           </div>
           <div className="settings-section">
-            <strong className="field-label">Your shared space</strong>
+            <strong className="field-label">Account and sync</strong>
             <p className="settings-description">
               {config?.email ||
                 "Google sign-in and Sheets will be available after deployment setup."}
@@ -774,7 +720,7 @@ export function App() {
             </p>
           </div>
           <div className="settings-section">
-            <strong className="field-label">Keep RnD close</strong>
+            <strong className="field-label">Install RnD</strong>
             <p className="settings-description">
               <strong>iPhone:</strong> open in Safari → Share → Add to Home
               Screen.
@@ -809,7 +755,6 @@ export function App() {
           </button>
           <div className="settings-brand">
             <Brand small />
-            <span>A little less to remember.</span>
           </div>
         </Modal>
       )}
@@ -910,7 +855,7 @@ function AddItem({
         <input
           ref={input}
           aria-label="Item name"
-          placeholder="What do we need?"
+          placeholder="Add an item"
           value={name}
           maxLength={160}
           disabled={disabled}
@@ -958,14 +903,14 @@ function AddItem({
         />
         <span className="add-hint">
           {chosenCategory
-            ? "Your choice"
+            ? "Selected category"
             : name.trim()
               ? suggestion.source === "history"
-                ? "Remembered for you"
+                ? "From history"
                 : aiName
                   ? "AI suggestion"
                   : "Suggested category"
-              : "Quick add, less thinking"}
+              : null}
         </span>
       </div>
       {focused && matches.length > 0 && (
@@ -1076,8 +1021,7 @@ function EditItem({
   const [saving, setSaving] = useState(false);
   return (
     <Modal
-      title="The little details."
-      subtitle="Changes are shared with your other half."
+      title="Edit item"
       onClose={onClose}
     >
       <form
@@ -1181,8 +1125,8 @@ function CategoryDialog({
   };
   return (
     <Modal
-      title="Your route around the shop."
-      subtitle="Order categories to match the aisles. Drag or use the arrows."
+      title="Arrange categories"
+      subtitle="Drag categories or use the arrows to change their order."
       onClose={onClose}
     >
       <div className="category-manager">
@@ -1293,7 +1237,7 @@ function CategoryDialog({
         </button>
       </form>
       <button className="primary-button full-width" onClick={onClose}>
-        All set
+        Done
         <Check size={16} />
       </button>
     </Modal>
@@ -1313,7 +1257,7 @@ function ManageLists({
   if (renaming)
     return (
       <NameDialog
-        title="A new name."
+        title="Rename list"
         label="List name"
         initial={renaming.name}
         submit="Save name"
@@ -1332,8 +1276,8 @@ function ManageLists({
     );
   return (
     <Modal
-      title="A place for every list."
-      subtitle="Archive a list to put it away. Its items and history stay safe."
+      title="Manage lists"
+      subtitle="Archived lists keep their items and history."
       onClose={onClose}
     >
       <div className="managed-lists">

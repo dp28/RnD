@@ -75,7 +75,7 @@ test("compact shopping flow, clear/undo, history, categories, lists and theme", 
   await expect(
     page.getByRole("button", { name: "Pets", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "All set" }).click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
   await page
     .locator(".list-mobile-tabs")
     .getByRole("button", { name: "New list", exact: true })
