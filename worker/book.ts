@@ -5,10 +5,11 @@ import { SheetStore, rowData } from "./sheets";
 import type { Routes } from "./config";
 
 class BookStore extends SheetStore {
-  async load(tables: Table[]) {
+  async load(tables: Table[], initialize = true) {
     const sheets = await this.metadata();
     const missing = tables.filter((t) => !sheets.some((s) => s.title === t));
     let next = Math.max(...sheets.map((s) => s.sheetId)) + 1;
+    if (missing.length && !initialize) throw Error("missing tables");
     if (missing.length)
       await this.api(":batchUpdate", {
         requests: missing.flatMap((title) => {
@@ -128,6 +129,7 @@ export async function bookRequest(
   GOOGLE_SERVICE_ACCOUNT_JSON: string,
   routes: Routes,
   setupEnabled = false,
+  management?: "list" | "preview" | "import",
 ) {
   try {
     const actor = request.headers.get("X-RnD-Actor");
@@ -158,14 +160,17 @@ export async function bookRequest(
       new BookStore({
         GOOGLE_SERVICE_ACCOUNT_JSON,
         GOOGLE_SHEET_ID: bookId,
-      }).load(["People", "Addresses", "Gifts"]),
+      }).load(["People", "Addresses", "Gifts"], !management),
       id
         ? new BookStore({
             GOOGLE_SERVICE_ACCOUNT_JSON,
             GOOGLE_SHEET_ID: id,
-          }).load(["Gifts"])
+          }).load(["Gifts"], !management)
         : undefined,
     ]);
+    if (management === "list")
+      return reply(personal ? { Gifts: personal.rows.Gifts } : shared.rows);
+    if (management && !incoming) return reply({}, 400);
     if (incoming) {
       let plan;
       try {
@@ -176,7 +181,16 @@ export async function bookRequest(
       } catch {
         return reply({}, 409);
       }
-      await (incoming.private ? personal! : shared).append(plan);
+      if (management !== "preview")
+        await (incoming.private ? personal! : shared).append(plan);
+      if (management)
+        return reply({
+          action: management,
+          private: incoming.private,
+          People: plan.People.length,
+          Addresses: plan.Addresses.length,
+          Gifts: plan.Gifts.length,
+        });
     }
     if (action) {
       const parsed = schemas[action.table].safeParse(action.entry);

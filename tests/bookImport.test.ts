@@ -1,3 +1,4 @@
+import { manage, grantSchema } from "../worker/manage";
 import { it, expect, vi, afterEach } from "vitest";
 import { importSchema, planImport } from "../src/bookImport";
 import { SheetStore } from "../worker/sheets";
@@ -88,6 +89,51 @@ it("sends a single batch to the correct workbook and never falls back for privat
       },
     );
   const personal = { ...data, private: true, Addresses: [] };
+  const grant = grantSchema.parse({
+    aud: "service",
+    email: "a@example.com",
+    clientId: "test",
+    scopes: ["book.shared.import"],
+  });
+  const run = (body: unknown) =>
+    manage(
+      new Request("https://app/api/manage", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+      grant,
+      "{}",
+      {
+        shopping: "shop",
+        people: "shared",
+        privateGifts: new Map([[grant.email, "mine"]]),
+      },
+    );
+  const preview = { action: "preview", feature: "book.shared", file: data };
+  expect(await (await run(preview)).json()).toEqual({
+    action: "preview",
+    private: false,
+    People: 0,
+    Addresses: 1,
+    Gifts: 1,
+  });
+  expect((await run({ ...preview, file: personal })).status).toBe(400);
+  expect(
+    (await run({ ...preview, file: personal, feature: "book.private" })).status,
+  ).toBe(403);
+  expect((await run({ action: "list", feature: "book.shared" })).status).toBe(
+    403,
+  );
+  grant.scopes.push("book.private.read", "book.private.import");
+  expect(
+    await (await run({ action: "list", feature: "book.private" })).json(),
+  ).toEqual({ Gifts: [] });
+  expect(writes).toHaveLength(0);
+  expect(
+    (await run({ action: "import", feature: "book.private", file: personal }))
+      .status,
+  ).toBe(200);
+  expect(writes.pop().id).toBe("mine");
   expect((await send("b", personal)).status).toBe(403);
   expect((await send("a", { ...data, private: true })).status).toBe(409);
   expect(writes).toHaveLength(0);
