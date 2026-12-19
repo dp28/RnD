@@ -38,16 +38,21 @@ npm run test:e2e
 
 1. Sign into [Cloudflare](https://dash.cloudflare.com/) and choose Workers Free. Enable Zero Trust Free. Choose a team name; note its `your-team.cloudflareaccess.com` domain. No custom domain is necessary.
 2. In [Google Cloud Console](https://console.cloud.google.com/), create/select a project. Enable **Google Sheets API**. Under **IAM & Admin → Service Accounts**, create `rnd-sheets`. It needs no project-wide IAM role. Create a JSON key under **Keys → Add key**. Store it outside the repository. Never paste it into chat or commit it.
-3. Create a blank Sheet named **RnD**. Keep general access **Restricted**; share with your wife, and grant **Editor** to the service account's `client_email`. Note the spreadsheet ID from `https://docs.google.com/spreadsheets/d/THIS_PART/edit`.
+3. Keep the existing shopping spreadsheet or create one. Follow [Spreadsheet configuration](#spreadsheet-configuration) to create a separate configuration workbook and link the datasets.
 4. Have the two Google email addresses ready. Create/select your GitHub repository if you want continuous deployment.
+
+## Spreadsheet configuration
+
+1. Import [RnD-Config.xlsx](RnD-Config.xlsx) into a new **Google Sheets** file. Keep the tab named `Config` with the headers `feature` and `spreadsheet`. Only trusted administrators should edit this file. Editors can redirect writes and change who sees private gifts. Give the service account **Editor** access for [first-use setup](PEOPLE.md#first-use-setup). Viewer is sufficient for manual configuration. Leave general access restricted.
+2. Paste the current shopping spreadsheet URL or ID next to `shopping`. Leave `people` blank for guided setup or paste a separate spreadsheet URL or ID there to enable [People & gifts](PEOPLE.md). Use plain text links or IDs. Grant the service account **Editor** on each data file. Keep the optional private gift row blank or replace its example email and add a restricted personal spreadsheet. Never store passwords or keys in Config.
+3. For GitHub deployments, add the Actions repository secret `CONFIG_SHEET_ID`. The main deployment passes it to Wrangler without removing other Worker secrets. If absent, deployment preserves any existing Worker value. Alternatively, in Cloudflare set the Worker secret `CONFIG_SHEET_ID` to the configuration file ID between `/d/` and `/edit`. Existing deployments can use `npx wrangler secret put CONFIG_SHEET_ID` after deploying the updated Worker. No other secrets need changing. Fresh installs can use the helper below.
+4. Open the app. Shopping uses the linked shopping file, and opening People & gifts creates its tabs in the people file. The Worker reads Config before each write and address book request. Shopping reads can reuse configuration for 30 seconds.
+
+Without `CONFIG_SHEET_ID`, an existing installation can still use `GOOGLE_SHEET_ID` for shopping only. Once configured, the Worker ignores that old setting. An invalid config, duplicate destination, self-reference or missing shopping link pauses sync. Correct the Config tab and retry. Changing links does not move data. Before replacing a data file, sync pending edits on all devices and copy the dataset with its IDs and history intact.
 
 ## First deployment (locked until configured)
 
-```sh
-npm ci
-npx wrangler login
-npm run deploy
-```
+Use the [GitHub Actions workflow](#github-actions) for deployment after reviewing the production environment rules and credentials.
 
 This deploys the Worker to **https://rnd.djpdev.com**. Wrangler's custom-domain configuration creates the exact-host DNS entry and provisions HTTPS automatically in the existing `djpdev.com` Cloudflare zone. An existing exact-host record can require removing a conflict first; do not replace unrelated DNS records. Both `workers.dev` and preview URLs are disabled. Until Access secrets are set, **every route is locked with 503**, including HTML, icons and API. No list data or static app is exposed by a partially configured deployment. SQLite-backed Durable Objects are available on Workers Free; the object coordinates requests but stores no business records.
 
@@ -63,7 +68,7 @@ This deploys the Worker to **https://rnd.djpdev.com**. Wrangler's custom-domain 
 node scripts/setup-secrets.mjs
 ```
 
-The helper saves `GOOGLE_SERVICE_ACCOUNT_JSON`, `GOOGLE_SHEET_ID`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ALLOWED_EMAILS` through Wrangler's secret stdin. Alternatively use `npx wrangler secret put NAME` for each value. The JSON key must be the complete JSON object, not just its `private_key`. Never put secrets in tracked `wrangler.jsonc`.
+The helper saves `GOOGLE_SERVICE_ACCOUNT_JSON`, `CONFIG_SHEET_ID`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ALLOWED_EMAILS` through Wrangler's secret stdin. Alternatively use `npx wrangler secret put NAME` for each value. The JSON key must be the complete JSON object, not just its `private_key`. Never put secrets in tracked `wrangler.jsonc`.
 
 6. Open the app and sign in. The first successful sync creates and formats **Lists, Categories, Items, History, Changes**, plus a Groceries list and starter categories. Existing unrelated tabs are kept. The Sheet must not already contain unrelated tabs with those reserved names.
 7. Check an unapproved Google account and an unauthenticated API request cannot access the app. Verify both phones sync, then try flight mode after the offline files have installed. Keep pending changes until they show **All changes synced**.

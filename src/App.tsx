@@ -1,3 +1,5 @@
+import { ContactRound } from "lucide-react";
+import { AddressBook } from "./AddressBook";
 import {
   useEffect,
   useRef,
@@ -112,7 +114,7 @@ export function App() {
     () => localStorage.getItem("rnd-list") || "groceries",
   );
   const [modal, setModal] = useState<
-    "settings" | "categories" | "new-list" | "lists" | null
+    "book" | "settings" | "categories" | "new-list" | "lists" | null
   >(null);
   const [editing, setEditing] = useState<Item | null>(null);
   const [theme, setTheme] = useState(
@@ -254,6 +256,15 @@ export function App() {
         </nav>
         <button className="new-list-link" onClick={() => setModal("new-list")}>
           <Plus size={17} /> New list
+        </button>
+        <button
+          className="sidebar-settings"
+          onClick={() => {
+            setMobileLists(false);
+            setModal("book");
+          }}
+        >
+          <ContactRound size={18} /> People & gifts
         </button>
         <div className="sidebar-bottom">
           <div className="sidebar-note">
@@ -623,6 +634,11 @@ export function App() {
           listId={list.id}
           onClose={() => setModal(null)}
         />
+      )}
+      {modal === "book" && (
+        <Modal title="People & gifts" onClose={() => setModal(null)}>
+          <AddressBook />
+        </Modal>
       )}
       {modal === "lists" && (
         <ManageLists

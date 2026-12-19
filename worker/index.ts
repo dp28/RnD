@@ -1,10 +1,13 @@
+import { setup, setupEnabled, callbackPath } from "./setup";
+import { ConfigStore, type Routes } from "./config";
+import { bookRequest } from "./book";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
 import { applyOperation } from "../src/model";
 import { operationSchema } from "../src/operations";
 import { SheetStore, type GoogleEnv } from "./sheets";
 
-export interface Env extends GoogleEnv {
+export interface Env extends Partial<GoogleEnv> {
   ASSETS: Fetcher;
   HOUSEHOLD: DurableObjectNamespace;
   ACCESS_TEAM_DOMAIN: string;
@@ -13,6 +16,9 @@ export interface Env extends GoogleEnv {
   GEMINI_API_KEY?: string;
   GEMINI_MODEL?: string;
   APP_NAME: string;
+  CONFIG_SHEET_ID?: string;
+  GOOGLE_OAUTH_CLIENT_ID?: string;
+  GOOGLE_OAUTH_CLIENT_SECRET?: string;
 }
 const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
@@ -77,21 +83,19 @@ export default {
           request.headers.get("Origin") !== url.origin
         )
           return json({ error: "Request origin is not allowed." }, 403);
-        if (url.pathname === "/api/config" && request.method === "GET")
-          return json({
-            name: env.APP_NAME || "RnD",
-            email,
-            sheetUrl: `https://docs.google.com/spreadsheets/d/${env.GOOGLE_SHEET_ID}/edit`,
-            ai: !!env.GEMINI_API_KEY,
-          });
-        if (!env.GOOGLE_SHEET_ID || !env.GOOGLE_SERVICE_ACCOUNT_JSON)
+        if (
+          (!env.CONFIG_SHEET_ID && !env.GOOGLE_SHEET_ID) ||
+          !env.GOOGLE_SERVICE_ACCOUNT_JSON
+        )
           return json(
             { error: "Google Sheets has not been connected yet." },
             503,
           );
         if (
-          url.pathname === "/api/sync" &&
-          (request.method === "POST" || request.method === "GET")
+          (["/api/config", "/api/setup", callbackPath].includes(url.pathname) &&
+            request.method === "GET") ||
+          ((url.pathname === "/api/sync" || url.pathname === "/api/book") &&
+            (request.method === "POST" || request.method === "GET"))
         ) {
           const stub = env.HOUSEHOLD.get(env.HOUSEHOLD.idFromName("household"));
           const headers = new Headers(request.headers);
@@ -134,12 +138,21 @@ export default {
 };
 
 export class Household {
-  private store: SheetStore;
+  private store!: SheetStore;
+  private shoppingId?: string;
+  private config?: ConfigStore;
   private tail: Promise<unknown> = Promise.resolve();
   private cache?: { at: number; state: unknown; version: number };
   private lastVersion = 0;
-  constructor(_ctx: DurableObjectState, env: Env) {
-    this.store = new SheetStore(env);
+  constructor(
+    private ctx: DurableObjectState,
+    private env: Env,
+  ) {
+    if (env.CONFIG_SHEET_ID)
+      this.config = new ConfigStore(
+        env.GOOGLE_SERVICE_ACCOUNT_JSON!,
+        env.CONFIG_SHEET_ID,
+      );
   }
   fetch(request: Request): Promise<Response> {
     // Serialize all app writes across devices. Keep business data exclusively in Sheets.
@@ -148,6 +161,49 @@ export class Household {
     return result;
   }
   private async handle(request: Request) {
+    const path = new URL(request.url).pathname;
+    if (path === "/api/setup" || path === callbackPath)
+      return setup(request, this.env, this.ctx.storage, this.config);
+    let routes: Routes;
+    try {
+      routes = this.config
+        ? await this.config.routes(
+            request.method === "POST" || path === "/api/book",
+          )
+        : { shopping: this.env.GOOGLE_SHEET_ID!, privateGifts: new Map() };
+    } catch {
+      return json(
+        {
+          error:
+            "Check configuration spreadsheet setup, access and unique feature links.",
+        },
+        503,
+      );
+    }
+    if (path === "/api/config")
+      return json({
+        name: this.env.APP_NAME || "RnD",
+        email: request.headers.get("X-RnD-Actor"),
+        sheetUrl: `https://docs.google.com/spreadsheets/d/${routes.shopping}/edit`,
+        ai: !!this.env.GEMINI_API_KEY,
+      });
+    const credentials = this.env.GOOGLE_SERVICE_ACCOUNT_JSON!;
+    if (path === "/api/book") {
+      if (!routes.people && request.method === "GET")
+        return json({
+          needsPeople: true,
+          setupEnabled: setupEnabled(this.env),
+        });
+      return bookRequest(request, credentials, routes, setupEnabled(this.env));
+    }
+    if (!this.store || this.shoppingId !== routes.shopping) {
+      this.shoppingId = routes.shopping;
+      this.cache = undefined;
+      this.store = new SheetStore({
+        GOOGLE_SERVICE_ACCOUNT_JSON: credentials,
+        GOOGLE_SHEET_ID: routes.shopping,
+      });
+    }
     try {
       if (
         request.method === "GET" &&
