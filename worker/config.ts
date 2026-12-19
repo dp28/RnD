@@ -68,7 +68,7 @@ export function configMessage(error: unknown) {
   if (error instanceof SheetsError) {
     switch (error.status) {
       case 400:
-        return "Google could not read Config!A:B. Check that the file is a native Google Sheet and the bottom tab is named Config.";
+        return "Google rejected the Config!A:B request. Check the configuration spreadsheet.";
       case 403:
       case 404:
         return "Google could not open the configuration spreadsheet. Check CONFIG_SHEET_ID and share that file with the shopping service account.";
@@ -92,12 +92,54 @@ export class ConfigStore extends SheetStore {
       GOOGLE_SHEET_ID: configId,
     });
   }
+  private async readConfig() {
+    let sheets;
+    try {
+      sheets = await this.metadata();
+    } catch (error) {
+      if (error instanceof SheetsError && error.status === 400) {
+        throw new ConfigError(
+          "Google rejected the config file before reading any tabs. Check CONFIG_SHEET_ID uses the current Google Sheet ID. Converting an Excel file creates a new ID.",
+        );
+      }
+      throw error;
+    }
+    const matches = sheets.filter(
+      (sheet) => normalise(sheet.title) === "config",
+    );
+    const sheet =
+      matches.length === 1
+        ? matches[0]
+        : sheets.length === 1
+          ? sheets[0]
+          : undefined;
+    if (!sheet)
+      throw new ConfigError(
+        "Google opened the file but could not identify a unique Config tab. Name the configuration tab Config.",
+      );
+    // Grid coordinates avoid A1 parsing and named-range collisions.
+    const result = await this.api("/values:batchGetByDataFilter", {
+      dataFilters: [
+        {
+          gridRange: {
+            sheetId: sheet.sheetId,
+            startColumnIndex: 0,
+            endColumnIndex: 2,
+          },
+        },
+      ],
+      majorDimension: "ROWS",
+      valueRenderOption: "FORMATTED_VALUE",
+    });
+    const rows: unknown[][] = result.valueRanges?.[0]?.valueRange?.values ?? [];
+    const routes = parseConfig(rows, this.configId);
+    return { sheet, rows, routes };
+  }
   async routes(refresh: boolean) {
     if (!refresh && this.cached && Date.now() - this.cached.at < 30000)
       return this.cached.routes;
     this.cached = undefined;
-    const data = await this.api("/values/Config!A:B");
-    const routes = parseConfig(data.values ?? [], this.configId);
+    const { routes } = await this.readConfig();
     this.cached = { at: Date.now(), routes };
     return routes;
   }
@@ -106,8 +148,7 @@ export class ConfigStore extends SheetStore {
   // was added manually while Google was open.
   async connect(key: string, id: string) {
     this.cached = undefined;
-    const { values: rows } = await this.api("/values/Config!A:B");
-    parseConfig(rows, this.configId);
+    const { sheet, rows } = await this.readConfig();
     const index = rows.findIndex(
       (row: unknown[]) => String(row[0]).trim().toLowerCase() === key,
     );
@@ -115,8 +156,7 @@ export class ConfigStore extends SheetStore {
     const next = [...rows];
     next[index < 0 ? rows.length : index] = [key, id];
     parseConfig(next, this.configId);
-    const sheet = (await this.metadata()).find((s) => s.title === "Config");
-    if (!sheet) throw Error("Missing Config");
+
     const cells = {
       sheetId: sheet.sheetId,
       fields: "userEnteredValue",
