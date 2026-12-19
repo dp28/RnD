@@ -1,0 +1,95 @@
+import { test, expect } from "@playwright/test";
+import type { Book, Table } from "../../src/book";
+
+test.use({ serviceWorkers: "block" });
+
+test("contact, partial address and private gift history", async ({ page }) => {
+  const book: Book = { People: [], Addresses: [], Gifts: [], privateGifts: [] };
+  await page.route("**/api/book", (route) => {
+    if (route.request().method() === "POST") {
+      const action = route.request().postDataJSON();
+      const rows =
+        book[action.private ? "privateGifts" : (action.table as Table)]!;
+      const index = rows.findIndex((r) => r.id === action.entry.id);
+      rows[index < 0 ? rows.length : index] = action.entry;
+    }
+    return route.fulfill({ json: book });
+  });
+  await page.goto("/");
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await click("Open lists");
+  await click("People & gifts");
+  await click("Add person");
+  await page.getByLabel("Name", { exact: true }).fill("Jo");
+  await click("Save");
+  await click("+ Add address");
+  await page.getByLabel("Country").fill("France");
+  await page.getByLabel("Start", { exact: true }).fill("2021-08");
+  await click("Save");
+  await expect(page.getByText("From 2021-08")).toBeVisible();
+  await click("+ Add gift");
+  await page.getByLabel("Gift", { exact: true }).fill("Gloves");
+  await page.getByLabel("Only me").check();
+  await click("Save");
+  await page.getByText(/Only me · Gloves/).click();
+  await page.getByRole("combobox", { name: "Status" }).selectOption("Given");
+  await click("Save");
+  await expect(page.getByText("Given · 1")).toBeVisible();
+  expect(book.Gifts).toHaveLength(0);
+  expect(book.privateGifts).toHaveLength(1);
+});
+
+test("first use protects private draft across cancelled and successful setup", async ({
+  page,
+}) => {
+  const book: Book = {
+    setupEnabled: true,
+    People: [{ id: "p", name: "Jo", phone: "", email: "" }],
+    Addresses: [],
+    Gifts: [],
+  };
+  let ready = false;
+  const writes: unknown[] = [];
+  await page.route("**/api/book", (route) => {
+    if (route.request().method() === "POST")
+      writes.push(route.request().postDataJSON());
+    return route.fulfill({
+      json: ready ? book : { needsPeople: true, setupEnabled: true },
+    });
+  });
+  await page.goto("/");
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await click("Open lists");
+  await click("People & gifts");
+  const create = page.getByRole("link", { name: /Create spreadsheet/ });
+  await expect(create).toHaveAttribute("href", "/api/setup?feature=people");
+  ready = true;
+  await click("Check connection");
+  await click("Jo");
+  await click("+ Add gift");
+  await page.getByLabel("Gift", { exact: true }).fill("Surprise");
+  await page.getByLabel("Only me").check();
+  await expect(create).toHaveAttribute(
+    "href",
+    "/api/setup?feature=private-gifts",
+  );
+  await click("Check connection");
+  await expect(page.getByText(/No private spreadsheet/)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Save", exact: true }),
+  ).toBeDisabled();
+  expect(writes).toHaveLength(0);
+  book.privateGifts = [];
+  await click("Check connection");
+  await expect(create).toHaveCount(0);
+  await expect(page.getByLabel("Gift", { exact: true })).toHaveValue(
+    "Surprise",
+  );
+  await click("Save");
+  await expect(page.getByText("Jo", { exact: true })).toBeVisible();
+  expect(writes).toMatchObject([
+    { table: "Gifts", private: true, entry: { name: "Surprise" } },
+  ]);
+});

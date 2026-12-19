@@ -1,0 +1,205 @@
+import { base64url } from "jose";
+import type { ConfigStore } from "./config";
+import type { Env } from "./index";
+
+type Feature = "people" | "private-gifts";
+type Attempt = {
+  state: string;
+  verifier: string;
+  feature: Feature;
+  expires: number;
+  origin: string;
+};
+export const callbackPath = "/api/setup/callback";
+export function setupEnabled(env: Env) {
+  return !!(
+    env.CONFIG_SHEET_ID &&
+    env.GOOGLE_OAUTH_CLIENT_ID &&
+    env.GOOGLE_OAUTH_CLIENT_SECRET
+  );
+}
+function finish(message: string) {
+  return new Response(
+    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RnD · Google Sheets</title><body style="font:17px/1.6 system-ui;color:#254637;background:#f6f5f0;margin:10vh auto;padding:24px;max-width:420px"><h2>People &amp; gifts</h2><p>${message}</p><p>Return to RnD and select <b>Check connection</b>. Your draft stays in the original tab.</p></body></html>`,
+    {
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy":
+          "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+      },
+    },
+  );
+}
+async function google(url: string, init: RequestInit) {
+  const res = await fetch(url, { ...init, signal: AbortSignal.timeout(12000) });
+  if (!res.ok) throw Error("Google request failed");
+  return res.json() as Promise<Record<string, any>>;
+}
+
+export async function setup(
+  request: Request,
+  env: Env,
+  storage: DurableObjectStorage,
+  config?: ConfigStore,
+) {
+  const actor = request.headers.get("X-RnD-Actor");
+  if (!actor || !config || !setupEnabled(env))
+    return finish(
+      "The app owner needs to configure Google Sheets setup first.",
+    );
+  const url = new URL(request.url);
+  const redirect_uri = url.origin + callbackPath;
+  const client_id = env.GOOGLE_OAUTH_CLIENT_ID!;
+  const session = "setup:" + actor;
+  try {
+    const start = url.pathname !== callbackPath;
+    let feature: Feature;
+    let state: string;
+    let verifier: string;
+    if (start) {
+      if (request.headers.get("Sec-Fetch-Site") !== "same-origin")
+        return new Response(null, { status: 403 });
+      const target = url.searchParams.get("feature");
+      if (target !== "people" && target !== "private-gifts")
+        return new Response(null, { status: 400 });
+      feature = target;
+      state = crypto.randomUUID();
+      verifier = base64url.encode(crypto.getRandomValues(new Uint8Array(32)));
+    } else {
+      const attempt = await storage.get<Attempt>(session);
+      if (
+        !attempt ||
+        attempt.state !== url.searchParams.get("state") ||
+        attempt.origin !== url.origin ||
+        attempt.expires < Date.now()
+      )
+        return finish("This setup link has expired. Start again in RnD.");
+      await storage.delete(session);
+      feature = attempt.feature;
+      state = attempt.state;
+      verifier = attempt.verifier;
+      if (!url.searchParams.get("code"))
+        return finish("Setup cancelled. No gift was saved.");
+    }
+    const personal = feature === "private-gifts";
+    const key = personal ? "private-gifts:" + actor : "people";
+    const routes = await config.routes(true);
+    if (personal && !routes.people)
+      return finish("Set up People &amp; gifts first.");
+    const pending = "pending:" + env.CONFIG_SHEET_ID + ":" + key + ":" + actor;
+    if (personal ? routes.privateGifts.has(actor) : routes.people) {
+      await storage.delete(pending);
+      return finish("This spreadsheet is already connected.");
+    }
+    if (start) {
+      await storage.put(session, {
+        state,
+        verifier,
+        origin: url.origin,
+        feature,
+        expires: Date.now() + 600000,
+      });
+      const params = new URLSearchParams({
+        client_id,
+        redirect_uri,
+        response_type: "code",
+        code_challenge_method: "S256",
+        code_challenge: base64url.encode(
+          new Uint8Array(
+            await crypto.subtle.digest(
+              "SHA-256",
+              new TextEncoder().encode(verifier),
+            ),
+          ),
+        ),
+        scope: "https://www.googleapis.com/auth/drive.file",
+        login_hint: actor,
+        state,
+        prompt: "consent",
+        access_type: "online",
+      });
+      return new Response(null, {
+        status: 303,
+        headers: {
+          Location: "https://accounts.google.com/o/oauth2/v2/auth?" + params,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+    const { access_token } = await google(
+      "https://oauth2.googleapis.com/token",
+      {
+        method: "POST",
+        body: new URLSearchParams({
+          client_id,
+          client_secret: env.GOOGLE_OAUTH_CLIENT_SECRET!,
+          redirect_uri,
+          code: url.searchParams.get("code")!,
+          grant_type: "authorization_code",
+          code_verifier: verifier,
+        }),
+      },
+    );
+    const drive = (path: string, body?: object) =>
+      google("https://www.googleapis.com/drive/v3/" + path, {
+        headers: {
+          Authorization: "Bearer " + access_token,
+          "Content-Type": "application/json",
+        },
+        method: body ? "POST" : "GET",
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    const about = await drive("about?fields=user(emailAddress)");
+    if (about.user?.emailAddress?.toLowerCase() !== actor)
+      return finish(
+        "Choose the Google account matching your RnD sign-in and try again.",
+      );
+    const service = JSON.parse(env.GOOGLE_SERVICE_ACCOUNT_JSON!).client_email;
+    // A retry after a sharing or Config failure must reuse the newly created file.
+    let id = await storage.get<string>(pending);
+    if (!id) {
+      const file = await drive("files?fields=id", {
+        name: personal ? "RnD Private Gifts" : "RnD People & Gifts",
+        mimeType: "application/vnd.google-apps.spreadsheet",
+      });
+      if (typeof file.id !== "string" || !file.id.match(/^[\w-]+$/))
+        throw Error();
+      id = String(file.id);
+      await storage.put(pending, id);
+    }
+    const file = await drive(
+      "files/" + id + "?fields=ownedByMe,permissions(type,role,emailAddress)",
+    );
+    if (
+      !file.ownedByMe ||
+      !Array.isArray(file.permissions) ||
+      file.permissions.some(
+        (p) =>
+          p.role !== "owner" &&
+          (p.type !== "user" || p.emailAddress !== service),
+      )
+    )
+      return finish(
+        "Restrict the new spreadsheet to yourself and the app service account in Drive, then retry setup.",
+      );
+    if (
+      !file.permissions.some(
+        (p) => p.emailAddress === service && p.role === "writer",
+      )
+    )
+      await drive("files/" + id + "/permissions?sendNotificationEmail=false", {
+        type: "user",
+        role: "writer",
+        emailAddress: service,
+      });
+    await config.connect(key, id);
+    await storage.delete(pending);
+    return finish("Spreadsheet connected. No gift has been saved yet.");
+  } catch {
+    return finish(
+      "Couldn’t confirm setup. Check the connection before retrying. The app service account needs Editor access to Config.",
+    );
+  }
+}

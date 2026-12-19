@@ -46,7 +46,7 @@ const cell = (v: string | number | boolean) => ({
         ? { numberValue: v }
         : { stringValue: String(v) },
 });
-const rowData = (headers: readonly string[], row: Row) => ({
+export const rowData = (headers: readonly string[], row: Row) => ({
   values: headers.map((h) => cell(row[h] ?? "")),
 });
 export class SheetStore {
@@ -89,7 +89,7 @@ export class SheetStore {
     };
     return data.access_token;
   }
-  private async api(path: string, body?: unknown) {
+  protected async api(path: string, body?: unknown) {
     const token = await this.accessToken();
     const res = await fetch(
       `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(this.env.GOOGLE_SHEET_ID)}${path}`,
@@ -118,7 +118,7 @@ export class SheetStore {
     }
     return (await res.json()) as any;
   }
-  private async metadata() {
+  protected async metadata() {
     const data = await this.api("?fields=sheets.properties");
     return data.sheets.map((s: any) => s.properties) as {
       sheetId: number;

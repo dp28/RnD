@@ -3,9 +3,13 @@
 ACCESS_TEAM_DOMAIN="your-team.cloudflareaccess.com"
 ACCESS_AUD="access-application-audience"
 ALLOWED_EMAILS="you@gmail.com,wife@gmail.com"
-GOOGLE_SHEET_ID="the-id-between-d-and-edit-in-your-sheet-url"
+CONFIG_SHEET_ID="id-of-the-config-only-spreadsheet"
 # One-line JSON from the service account key. Prefer the interactive setup helper.
 GOOGLE_SERVICE_ACCOUNT_JSON='{"type":"service_account","client_email":"...","private_key":"..."}'
 # Optional. AI is off by default in each browser, even when configured.
 # GEMINI_API_KEY="..."
 # GEMINI_MODEL="gemini-2.5-flash-lite"
+
+# Optional first-use Google Drive setup. See PEOPLE.md.
+# GOOGLE_OAUTH_CLIENT_ID="your-web-client.apps.googleusercontent.com"
+# GOOGLE_OAUTH_CLIENT_SECRET="your-web-client-secret"

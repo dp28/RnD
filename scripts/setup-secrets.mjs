@@ -44,7 +44,7 @@ try {
   );
   await put("GOOGLE_SERVICE_ACCOUNT_JSON", JSON.stringify(account));
   for (const [key, prompt] of [
-    ["GOOGLE_SHEET_ID", "Google spreadsheet ID: "],
+    ["CONFIG_SHEET_ID", "Config spreadsheet ID: "],
     [
       "ACCESS_TEAM_DOMAIN",
       "Cloudflare Access team domain (your-team.cloudflareaccess.com): ",

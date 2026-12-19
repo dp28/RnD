@@ -1346,3 +1346,56 @@ main {
     padding-top: 17px;
   }
 }
+.book {
+  display: grid;
+  gap: 14px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
+}
+.book-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.book-row {
+  text-align: left;
+  width: 100%;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--line);
+  white-space: pre-line;
+}
+.book small {
+  display: block;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.book label {
+  font-size: 13px;
+  min-width: 0;
+}
+.book .text-field {
+  margin-top: 6px;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+}
+.book [role="alert"] {
+  color: var(--danger);
+}
+.sheet-setup {
+  display: grid;
+  gap: 12px;
+  background: var(--green-soft);
+  border-radius: 10px;
+  padding: 16px;
+  line-height: 1.5;
+  font-size: 13px;
+}
+.sheet-setup a {
+  text-decoration: none;
+}
+.sheet-setup p {
+  margin: 0;
+}
