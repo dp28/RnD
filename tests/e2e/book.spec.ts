@@ -93,3 +93,57 @@ test("first use protects private draft across cancelled and successful setup", a
     { table: "Gifts", private: true, entry: { name: "Surprise" } },
   ]);
 });
+
+test("import previews before posting and blocks unconfigured private gifts", async ({
+  page,
+}) => {
+  const writes: unknown[] = [];
+  const book: Book = {
+    People: [{ id: "jo", name: "Jo", phone: "", email: "" }],
+    Addresses: [],
+    Gifts: [],
+  };
+  await page.route("**/api/book", (route) => {
+    if (route.request().method() === "POST")
+      writes.push(route.request().postDataJSON());
+    return route.fulfill({ json: book });
+  });
+  await page.goto("/");
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await click("Open lists");
+  await click("People & gifts");
+  await click("Import file");
+  const file = {
+    ...book,
+    format: "rnd-book-v1",
+    private: true,
+    Gifts: [
+      {
+        id: "g",
+        personId: "jo",
+        name: "Skates",
+        status: "Planned",
+        notes: "",
+        date: "",
+      },
+    ],
+  };
+  await page
+    .locator("input[type=file]")
+    .setInputFiles({
+      name: "test.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(file)),
+    });
+  await expect(page.getByText("Set up private gifts")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Import privately" }),
+  ).toBeDisabled();
+  expect(writes).toHaveLength(0);
+  book.privateGifts = [];
+  await click("Check connection");
+  await click("Import privately");
+  await expect(page.getByText("Private gift import complete.")).toBeVisible();
+  expect(writes).toEqual([file]);
+});

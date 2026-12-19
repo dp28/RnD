@@ -1,3 +1,4 @@
+import { importSchema, planImport } from "../src/bookImport";
 import { schemas, change, type Table, type Entry } from "../src/book";
 import { SheetStore, rowData } from "./sheets";
 
@@ -61,6 +62,24 @@ class BookStore extends SheetStore {
     });
     return {
       rows,
+      append: async (plan: ReturnType<typeof planImport>) => {
+        const requests = [];
+        for (const table of tables) {
+          const records: Entry[] = plan[table];
+          if (!records.length) continue;
+          requests.push({
+            appendCells: {
+              sheetId: sheets.find((s) => s.title === table)!.sheetId,
+              rows: records.map((row) =>
+                rowData(Object.keys(schemas[table].shape), row),
+              ),
+              fields: "userEnteredValue",
+            },
+          });
+        }
+        if (requests.length) await this.api(":batchUpdate", { requests });
+        for (const table of tables) rows[table]!.push(...plan[table]);
+      },
       save: async (table: Table, entry: Entry) => {
         const records = rows[table]!;
         const index = records.findIndex((r) => r.id === entry.id);
@@ -120,8 +139,19 @@ export async function bookRequest(
         503,
       );
     const id = routes.privateGifts.get(actor);
-    const action =
-      request.method === "POST" ? change.parse(await request.json()) : null;
+    let action = null;
+    let incoming = null;
+    if (request.method === "POST") {
+      const raw = await request.text();
+      if (raw.length > 750000) return reply({}, 413);
+      const input = JSON.parse(raw);
+      if (input?.format) {
+        const parsed = importSchema.safeParse(input);
+        if (!parsed.success) return reply({}, 400);
+        incoming = parsed.data;
+        if (incoming.private && !id) return reply({}, 403);
+      } else action = change.parse(input);
+    }
     if (action?.private && (!id || action.table !== "Gifts"))
       return reply({}, 403);
     const [shared, personal] = await Promise.all([
@@ -136,6 +166,18 @@ export async function bookRequest(
           }).load(["Gifts"])
         : undefined,
     ]);
+    if (incoming) {
+      let plan;
+      try {
+        plan = planImport(incoming, {
+          ...shared.rows,
+          privateGifts: personal?.rows.Gifts,
+        } as import("../src/book").Book);
+      } catch {
+        return reply({}, 409);
+      }
+      await (incoming.private ? personal! : shared).append(plan);
+    }
     if (action) {
       const parsed = schemas[action.table].safeParse(action.entry);
       if (!parsed.success) return reply({}, 400);
