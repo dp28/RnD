@@ -1,3 +1,4 @@
+import { grantSchema, manage, result } from "./manage";
 import { setup, setupEnabled, callbackPath } from "./setup";
 import { ConfigStore, configMessage, type Routes } from "./config";
 import { bookRequest } from "./book";
@@ -12,6 +13,7 @@ export interface Env extends Partial<GoogleEnv> {
   HOUSEHOLD: DurableObjectNamespace;
   ACCESS_TEAM_DOMAIN: string;
   ACCESS_AUD: string;
+  RND_MANAGER?: string;
   ALLOWED_EMAILS: string;
   GEMINI_API_KEY?: string;
   GEMINI_MODEL?: string;
@@ -44,14 +46,28 @@ export async function authenticate(
     );
     jwks.set(domain, keys);
   }
+  const machine = new URL(request.url).pathname === "/api/manage";
+  const grant = machine
+    ? grantSchema.parse(JSON.parse(env.RND_MANAGER || "null"))
+    : undefined;
+  if (grant && grant.aud === env.ACCESS_AUD) throw Error("unauthorized");
   const { payload } = await jwtVerify(token, keys, {
     issuer: `https://${domain}`,
-    audience: env.ACCESS_AUD,
+    audience: grant?.aud ?? env.ACCESS_AUD,
+    requiredClaims: ["exp"],
     algorithms: ["RS256"],
   });
-  const email =
-    typeof payload.email === "string" ? payload.email.toLowerCase() : "";
   if (
+    grant
+      ? payload.common_name !== grant.clientId || payload.email !== undefined
+      : payload.common_name !== undefined
+  )
+    throw Error("unauthorized");
+  const email =
+    grant?.email ??
+    (typeof payload.email === "string" ? payload.email.toLowerCase() : "");
+  if (
+    !email ||
     !env.ALLOWED_EMAILS.split(",")
       .map((e) => e.trim().toLowerCase())
       .includes(email)
@@ -77,6 +93,21 @@ export default {
       return json({ error: "Please sign in again.", loginRequired: true }, 401);
     }
     try {
+      if (url.pathname === "/api/manage") {
+        if (request.method !== "POST") return result({}, 405);
+        if (request.headers.has("Origin")) return result({}, 403);
+        const grant = grantSchema.parse(JSON.parse(env.RND_MANAGER!));
+        if (request.headers.get("X-RnD-Command") === "capabilities")
+          return result({ scopes: grant.scopes });
+        if (!env.CONFIG_SHEET_ID || !env.GOOGLE_SERVICE_ACCOUNT_JSON)
+          return result({}, 503);
+        const stub = env.HOUSEHOLD.get(env.HOUSEHOLD.idFromName("household"));
+        return stub.fetch(
+          new Request(request, {
+            headers: new Headers({ "X-RnD-Actor": email }),
+          }),
+        );
+      }
       if (url.pathname.startsWith("/api/")) {
         if (
           request.method !== "GET" &&
@@ -182,6 +213,12 @@ export class Household {
         ai: !!this.env.GEMINI_API_KEY,
       });
     const credentials = this.env.GOOGLE_SERVICE_ACCOUNT_JSON!;
+    if (path === "/api/manage") {
+      const grant = grantSchema.parse(JSON.parse(this.env.RND_MANAGER!));
+      if (grant.email !== request.headers.get("X-RnD-Actor"))
+        return result({}, 403);
+      return manage(request, grant, credentials, routes);
+    }
     if (path === "/api/book") {
       if (!routes.people && request.method === "GET")
         return json({

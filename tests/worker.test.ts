@@ -61,6 +61,54 @@ describe("managed authentication", () => {
     new Request("https://rnd.example/api/config", {
       headers: { "Cf-Access-Jwt-Assertion": jwt },
     });
+  it("isolates management credentials from interactive login", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ keys: [publicJWK] })),
+    );
+    const grant = {
+      aud: "service",
+      clientId: "test.access",
+      email: "you@example.com",
+      scopes: ["book.shared.import"],
+    };
+    const settings = { ...configured, RND_MANAGER: JSON.stringify(grant) };
+    const sign = (common_name: string, aud = "service") =>
+      new SignJWT({ common_name })
+        .setProtectedHeader({ alg: "RS256", kid: "test-key" })
+        .setIssuer("https://rnd-tests.cloudflareaccess.com")
+        .setAudience(aud)
+        .setExpirationTime("5m")
+        .sign(pair.privateKey);
+    const post = (jwt: string) =>
+      new Request("https://rnd.example/api/manage", {
+        method: "POST",
+        headers: {
+          "Cf-Access-Jwt-Assertion": jwt,
+          "X-RnD-Command": "capabilities",
+          "X-RnD-Actor": "wife@example.com",
+        },
+      });
+    const jwt = await sign(grant.clientId);
+    expect(await authenticate(post(jwt), settings)).toBe(grant.email);
+    expect(await (await worker.fetch(post(jwt), settings)).json()).toEqual({
+      scopes: grant.scopes,
+    });
+    expect((await worker.fetch(post(jwt), configured)).status).toBe(401);
+    for (const bad of [
+      await sign("other"),
+      await sign(grant.clientId, configured.ACCESS_AUD),
+      await token(grant.email, "service"),
+    ])
+      expect((await worker.fetch(post(bad), settings)).status).toBe(401);
+    await expect(authenticate(req(jwt), settings)).rejects.toThrow();
+    await expect(
+      authenticate(post(jwt), {
+        ...settings,
+        ALLOWED_EMAILS: "wife@example.com",
+      }),
+    ).rejects.toThrow();
+  });
   it("accepts a valid signed token only for one of the approved emails", async () => {
     vi.stubGlobal(
       "fetch",
