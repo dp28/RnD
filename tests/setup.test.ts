@@ -108,10 +108,16 @@ it("fills an empty people cell or appends a new actor without replacing a link",
         : String(path).startsWith("?")
           ? { sheets: [{ properties: { title: "Config", sheetId: 1 } }] }
           : {
-              values: [
-                ["feature", "spreadsheet"],
-                ["shopping", "shop"],
-                ["people"],
+              valueRanges: [
+                {
+                  valueRange: {
+                    values: [
+                      ["feature", "spreadsheet"],
+                      ["shopping", "shop"],
+                      ["people"],
+                    ],
+                  },
+                },
               ],
             },
     );

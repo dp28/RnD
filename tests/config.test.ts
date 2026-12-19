@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { parseConfig, configMessage } from "../worker/config";
+import { ConfigStore, parseConfig, configMessage } from "../worker/config";
 import { Household, type Env } from "../worker";
 import { SheetStore, SheetsError } from "../worker/sheets";
 import { seedState } from "../src/model";
@@ -50,8 +50,10 @@ it("refreshes routing on writes and keeps config and personal links server-side"
   vi.spyOn(SheetStore.prototype as any, "api").mockImplementation(
     async function (this: any, path) {
       expect(this.env.GOOGLE_SHEET_ID).toBe("config");
-      expect(path).toBe("/values/Config!A:B");
-      return { values: rows };
+      if (path === "?fields=sheets.properties")
+        return { sheets: [{ properties: { title: "Config", sheetId: 0 } }] };
+      expect(path).toBe("/values:batchGetByDataFilter");
+      return { valueRanges: [{ valueRange: { values: rows } }] };
     },
   );
   const reads: string[] = [];
@@ -117,4 +119,50 @@ it("explains setup failures without disclosing IDs, API responses or addresses",
   expect(() =>
     parseConfig([...base, ["private-gifts:a@b", "bad link"]], "cfg"),
   ).toThrow(/Config!B3/);
+});
+
+it.each([["Sheet1"], [" Config "], ["Other", "Config"]])(
+  "selects the correct tab by numeric id for %s",
+  async (...titles) => {
+    const config = new ConfigStore("{}", "cfg");
+    const api = vi
+      .spyOn(SheetStore.prototype as any, "api")
+      .mockResolvedValueOnce({
+        sheets: titles.map((title, sheetId) => ({
+          properties: { sheetId, title },
+        })),
+      })
+      .mockResolvedValueOnce({
+        valueRanges: [{ valueRange: { values: base } }],
+      });
+    expect((await config.routes(true)).shopping).toBe("shop");
+    expect(api).toHaveBeenLastCalledWith(
+      "/values:batchGetByDataFilter",
+      expect.objectContaining({
+        dataFilters: [
+          {
+            gridRange: {
+              sheetId: titles.length - 1,
+              startColumnIndex: 0,
+              endColumnIndex: 2,
+            },
+          },
+        ],
+      }),
+    );
+  },
+);
+it("distinguishes an unreadable file from a missing tab and never guesses among multiple tabs", async () => {
+  const config = new ConfigStore("{}", "cfg");
+  const api = vi
+    .spyOn(SheetStore.prototype as any, "api")
+    .mockRejectedValueOnce(new SheetsError(400, "hidden"))
+    .mockResolvedValueOnce({
+      sheets: ["Lists", "Items"].map((title, sheetId) => ({
+        properties: { title, sheetId },
+      })),
+    });
+  await expect(config.routes(true)).rejects.toThrow(/before reading any tabs/);
+  await expect(config.routes(true)).rejects.toThrow(/unique Config tab/);
+  expect(api).toHaveBeenCalledTimes(2);
 });
