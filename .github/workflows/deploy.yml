@@ -33,32 +33,39 @@ jobs:
     needs: check
     runs-on: ubuntu-latest
     environment: production
+    outputs:
+      deployment: ${{ steps.wrangler.outcome }}
     steps:
       - name: Check deployment credentials
-        id: credentials
         env:
           RND_DEPLOY_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           RND_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [ -n "$RND_DEPLOY_TOKEN" ] && [ -n "$RND_ACCOUNT_ID" ]; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "Deployment skipped: add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in repository Actions secrets, then rerun this workflow." >> "$GITHUB_STEP_SUMMARY"
+          if [[ -z "$RND_DEPLOY_TOKEN" || -z "$RND_ACCOUNT_ID" ]]; then
+            echo "::error::Deployment requires both CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID."
+            exit 1
           fi
       - uses: actions/checkout@v4
-        if: steps.credentials.outputs.configured == 'true'
       - uses: actions/setup-node@v4
-        if: steps.credentials.outputs.configured == 'true'
         with:
           node-version: 24
           cache: npm
       - run: npm ci
-        if: steps.credentials.outputs.configured == 'true'
       - run: npm run build
-        if: steps.credentials.outputs.configured == 'true'
       - uses: cloudflare/wrangler-action@v4
-        if: steps.credentials.outputs.configured == 'true'
+        id: wrangler
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  require-deployment:
+    needs: deploy
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      (needs.deploy.result != 'success' || needs.deploy.outputs.deployment != 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail if production deployment did not succeed
+        run: |
+          echo "::error::Production deployment failed or was skipped. Check the deploy job."
+          exit 1
