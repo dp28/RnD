@@ -143,10 +143,16 @@ test("offline reload retains edits and reconnect syncs to a second device withou
   await page
     .getByRole("checkbox", { name: "Complete Milk", exact: true })
     .click();
+  // The app renders completion after the IndexedDB write finishes.
+  await expect(page.locator(".item-row.done")).toContainText("Milk");
   await page.reload();
   await expect(page.locator(".item-name", { hasText: "Bread" })).toBeVisible();
   await expect(page.locator(".item-row.done")).toContainText("Milk");
   await add(other, "Eggs");
+  // Only the reconnecting device should consume the simulated lost response.
+  await expect(
+    other.getByText("All changes synced", { exact: true }),
+  ).toBeVisible();
 
   await server.loseResponse();
   await context.setOffline(false);
