@@ -568,12 +568,7 @@ export function AddressBook({ giftsPage }: { giftsPage: boolean }) {
                     className="book-row"
                     key={String(g.personal) + g.id}
                     onClick={() => {
-                      if (draft.suggestion) {
-                        markReviewed([...reviewed, draft.suggestion]);
-                        setReceipt(
-                          "Group saved. Review the next suggestion when ready.",
-                        );
-                      } else select(id);
+                      select(id);
                       edit({ table: "Gifts", entry: g, personal: g.personal });
                     }}
                   >
