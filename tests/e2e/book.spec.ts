@@ -19,7 +19,7 @@ test("contact, partial address and private gift history", async ({ page }) => {
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
   await click("Open lists");
-  await click("People & gifts");
+  await click("Address book");
   await click("Add person");
   await page.getByLabel("Name", { exact: true }).fill("Jo");
   await click("Save");
@@ -62,7 +62,7 @@ test("first use protects private draft across cancelled and successful setup", a
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
   await click("Open lists");
-  await click("People & gifts");
+  await click("Address book");
   const create = page.getByRole("link", { name: /Create spreadsheet/ });
   await expect(create).toHaveAttribute("href", "/api/setup?feature=people");
   ready = true;
@@ -112,7 +112,7 @@ test("import previews before posting and blocks unconfigured private gifts", asy
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
   await click("Open lists");
-  await click("People & gifts");
+  await click("Address book");
   await click("Import file");
   const file = {
     ...book,
@@ -129,13 +129,11 @@ test("import previews before posting and blocks unconfigured private gifts", asy
       },
     ],
   };
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "test.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify(file)),
-    });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "test.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(file)),
+  });
   await expect(page.getByText("Set up private gifts")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Import privately" }),
@@ -146,4 +144,64 @@ test("import previews before posting and blocks unconfigured private gifts", asy
   await click("Import privately");
   await expect(page.getByText("Private gift import complete.")).toBeVisible();
   expect(writes).toEqual([file]);
+});
+
+test("review a merge and give a group a gift on a separate page", async ({
+  page,
+}) => {
+  const book: Book = {
+    People: ["Jay", "Jamie Lee", "Alex Lee"].map((name, i) => ({
+      id: String(i),
+      name,
+      email: "",
+      phone: "",
+    })),
+    Addresses: [],
+    Gifts: [],
+    organisation: {},
+    privateGifts: [
+      {
+        id: "g",
+        personId: "0",
+        name: "Flowers",
+        date: "",
+        notes: "",
+        status: "Given",
+      },
+    ],
+  };
+  await page.route("**/api/book", (route) => {
+    if (route.request().method() === "POST") {
+      const cmd = route.request().postDataJSON();
+      if (cmd.action === "organise") {
+        book.organisation![cmd.id] = cmd.value;
+        if (!book.People.some((p) => p.id === cmd.id))
+          book.People.push({
+            id: cmd.id,
+            name: cmd.name,
+            email: "",
+            phone: "",
+          });
+      } else book.Gifts.push(cmd.entry);
+    }
+    return route.fulfill({ json: book });
+  });
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await page.goto("/#addresses?merge=Jay&into=Jamie%20Lee");
+  await click("Merge into Jamie Lee");
+  await expect(page.getByText(/Only me · Flowers/)).toBeVisible();
+  await click("← Address book");
+  await click("Suggestions");
+  await page.getByRole("button", { name: /Review/ }).click();
+  await expect(page.getByText("2 selected")).toBeVisible();
+  await click("Save group");
+  await page.getByRole("link", { name: "Gifts", exact: true }).click();
+  await click("+ Add gift");
+  await page.getByRole("button", { name: /Lee family/ }).click();
+  await page.getByLabel("Gift", { exact: true }).fill("Picnic");
+  await click("Save");
+  await expect(page.getByRole("heading", { name: /Lee family/ })).toBeVisible();
+  await expect(page.getByText("Picnic")).toBeVisible();
+  expect(book.Gifts[0].personId).toBe(book.People[3].id);
 });

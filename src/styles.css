@@ -1399,3 +1399,103 @@ main {
 .sheet-setup p {
   margin: 0;
 }
+.directory {
+  max-width: 780px;
+  margin: auto;
+  padding: max(18px, env(safe-area-inset-top)) 16px 80px;
+}
+.directory nav,
+.tabs,
+.tags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.directory nav {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 14px;
+}
+.directory nav a,
+.tabs button,
+.tags button {
+  padding: 10px;
+  border-radius: 12px;
+  font-size: 14px;
+  text-decoration: none;
+}
+.directory nav a:first-child {
+  margin-right: auto;
+  padding-left: 0;
+}
+.directory [aria-current],
+.tabs [aria-pressed="true"] {
+  background: var(--green);
+  color: var(--panel);
+}
+.directory h1 {
+  font-size: 32px;
+  letter-spacing: -1px;
+  margin: 26px 0;
+}
+.directory h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.directory > .book,
+.recipient {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: clamp(14px, 3vw, 26px);
+}
+.directory .book-line {
+  flex-wrap: wrap;
+}
+.directory .book-line span {
+  flex: 1;
+}
+.directory .book-row:hover,
+.tags button,
+.tabs {
+  background: var(--green-soft);
+}
+.tabs {
+  border-radius: 14px;
+  padding: 4px;
+}
+.tabs button {
+  flex: 1;
+  padding: 10px 5px;
+}
+.choices {
+  max-height: 36vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.choices label {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 44px;
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+}
+.choices input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--green);
+}
+.recipient section {
+  margin-top: 16px;
+}
+.directory .text-field {
+  width: 100%;
+}
+.directory .book p {
+  line-height: 1.55;
+  margin: 6px 0;
+}
+.directory .book small {
+  font-size: 13px;
+}
