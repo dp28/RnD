@@ -1,3 +1,5 @@
+import { Organise, suggestions, type Draft } from "./Organise";
+import { directory } from "./book";
 import { importSchema, planImport, type ImportFile } from "./bookImport";
 import { useEffect, useState } from "react";
 import { ChevronRight, LockKeyhole, Plus } from "lucide-react";
@@ -68,7 +70,18 @@ function SheetSetup({
     </section>
   );
 }
-export function AddressBook() {
+export function AddressBook({ giftsPage }: { giftsPage: boolean }) {
+  const [reviewed, markReviewed] = useState<string[]>([]);
+  const [draft, organise] = useState<Draft>();
+  const [tab, switchTab] = useState(
+    new URLSearchParams(location.hash.split("?")[1]).get("review") === "groups"
+      ? "Suggestions"
+      : "People",
+  );
+  const [showPicker, picker] = useState(false);
+  const [statusFilter, filter] = useState("All");
+  const [groupFilter, chooseGroup] = useState("");
+
   const [book, setBook] = useState<Book>();
   const [needsPeople, setNeedsPeople] = useState<boolean>();
   const [onlyMe, setOnlyMe] = useState(false);
@@ -80,6 +93,9 @@ export function AddressBook() {
   const [editor, edit] = useState<Editor>();
   const [error, report] = useState("");
   const [busy, wait] = useState(false);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [draft, selected, editor, importing]);
   const person = book?.People.find((p) => p.id === selected);
   async function load(change?: object, signal?: AbortSignal) {
     wait(true);
@@ -104,6 +120,16 @@ export function AddressBook() {
       }
       if (!Array.isArray(next.People)) throw Error();
       setBook(next);
+      if (!book && !giftsPage) {
+        const params = new URLSearchParams(location.hash.split("?")[1]);
+        const { people } = directory(next);
+        const find = (key: string) =>
+          people.filter((p) => p.name === params.get(key));
+        const from = find("merge"),
+          to = find("into");
+        if (from.length === 1 && to.length === 1 && from[0].id !== to[0].id)
+          organise({ person: from[0], merge: true, target: to[0].id });
+      }
       if (!change && onlyMe && !next.privateGifts)
         report(
           "No private spreadsheet connected yet. Your draft is still here.",
@@ -150,6 +176,39 @@ export function AddressBook() {
             Retry
           </button>
         )}
+      </>
+    );
+  const {
+    resolve,
+    visible,
+    people: individuals,
+    groups,
+    group,
+    aliases,
+  } = directory(book);
+  if (draft)
+    return (
+      <>
+        {warning}
+        <Organise
+          book={book}
+          busy={busy}
+          draft={draft}
+          cancel={() => organise(undefined)}
+          save={async (cmd, id) => {
+            if (await load(cmd)) {
+              organise(undefined);
+              if (draft.suggestion) {
+                markReviewed([...reviewed, draft.suggestion]);
+                setReceipt(
+                  "Group saved. Review the next suggestion when ready.",
+                );
+              } else select(id);
+              search("");
+              if (draft.merge) history.replaceState(null, "", "#addresses");
+            }
+          }}
+        />
       </>
     );
   if (importing) {
@@ -331,7 +390,7 @@ export function AddressBook() {
           const parsed = schemas[table].safeParse({
             ...fields,
             id: entry?.id ?? crypto.randomUUID(),
-            personId: selected,
+            personId: entry && "personId" in entry ? entry.personId : selected,
           });
           if (!parsed.success) return report(parsed.error.issues[0].message);
           if (
@@ -440,17 +499,190 @@ export function AddressBook() {
       </form>
     );
   }
-  if (!person) {
-    const people = book.People.filter((p) =>
+  const allGifts = [
+    ...book.Gifts.map((g) => ({ ...g, personal: false })),
+    ...(book.privateGifts ?? []).map((g) => ({ ...g, personal: true })),
+  ];
+  const sorted = [...visible].sort((a, b) => a.name.localeCompare(b.name));
+  const matches = (id: string) =>
+    [...aliases(id), ...sorted.filter((p) => p.id === id)].some((p) =>
       p.name.toLowerCase().includes(query.trim().toLowerCase()),
-    ).sort((a, b) => a.name.localeCompare(b.name));
+    );
+  const recipient = (id: string) =>
+    !groupFilter ||
+    id === groupFilter ||
+    group(groupFilter)?.members.includes(id);
+  const searchBox = (
+    <>
+      <input
+        className="text-field"
+        aria-label="Find a person or group"
+        placeholder="Find a person or group"
+        value={query}
+        onChange={(e) => search(e.target.value)}
+      />
+      {groups.length > 0 && (
+        <select
+          className="text-field"
+          aria-label="Filter by group"
+          value={groupFilter}
+          onChange={(e) => chooseGroup(e.target.value)}
+        >
+          <option value="">All groups</option>
+          {groups.map((p) => (
+            <option value={p.id} key={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      )}
+    </>
+  );
+  const startGift = (id: string) => {
+    select(id);
+    picker(false);
+    setOnlyMe(false);
+    edit({ table: "Gifts" });
+  };
+  const giftList = (id: string) => {
+    const gifts = allGifts.filter((g) => resolve(g.personId) === id);
+    return (
+      <>
+        {["Planned", "Given"]
+          .filter(
+            (status) =>
+              !giftsPage || statusFilter === "All" || status === statusFilter,
+          )
+          .map((status) => {
+            const list = gifts
+              .filter((g) => g.status === status)
+              .sort((a, b) => b.date.localeCompare(a.date));
+            if (!list.length) return null;
+            return (
+              <section key={status}>
+                <small>
+                  {status} · {list.length}
+                </small>
+                {list.map((g) => (
+                  <button
+                    className="book-row"
+                    key={String(g.personal) + g.id}
+                    onClick={() => {
+                      select(id);
+                      edit({ table: "Gifts", entry: g, personal: g.personal });
+                    }}
+                  >
+                    {g.personal && (
+                      <>
+                        <LockKeyhole size={13} /> Only me ·{" "}
+                      </>
+                    )}
+                    {g.name}
+                    <small>
+                      {[g.date, g.notes].filter(Boolean).join(" · ")}
+                    </small>
+                  </button>
+                ))}
+              </section>
+            );
+          })}
+      </>
+    );
+  };
+  if (giftsPage) {
+    const recipients = sorted.filter(
+      (p) =>
+        matches(p.id) &&
+        recipient(p.id) &&
+        (showPicker ||
+          allGifts.some(
+            (g) =>
+              resolve(g.personId) === p.id &&
+              (statusFilter === "All" || g.status === statusFilter),
+          )),
+    );
     return (
       <div className="book">
         <div className="book-line">
-          <strong>
-            {book.People.length}{" "}
-            {book.People.length === 1 ? "person" : "people"}
-          </strong>
+          <strong>{showPicker ? "Choose a recipient" : "By recipient"}</strong>
+          <button
+            className="primary-button"
+            onClick={() => {
+              search("");
+              chooseGroup("");
+              filter("All");
+              picker(!showPicker);
+            }}
+          >
+            {showPicker ? "Cancel" : "+ Add gift"}
+          </button>
+        </div>
+        {searchBox}
+        {!showPicker && (
+          <div className="tabs">
+            {["All", "Planned", "Given"].map((t) => (
+              <button
+                key={t}
+                aria-pressed={statusFilter === t}
+                onClick={() => filter(t)}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+        )}
+        {!recipients.length && (
+          <p>
+            {showPicker
+              ? "No matching recipients. Add people or groups in the address book."
+              : "No gifts to show. Add a gift for a person or a group."}
+          </p>
+        )}
+        {recipients.map((p) =>
+          showPicker ? (
+            <button
+              className="book-row"
+              key={p.id}
+              onClick={() => startGift(p.id)}
+            >
+              {p.name}
+              {group(p.id) && " · " + group(p.id)?.kind}
+            </button>
+          ) : (
+            <article className="recipient" key={p.id}>
+              <div className="book-line">
+                <h2>
+                  {p.name}
+                  <small>{group(p.id)?.kind}</small>
+                </h2>
+                <button
+                  className="secondary-button"
+                  onClick={() => startGift(p.id)}
+                >
+                  + Gift
+                </button>
+              </div>
+              {giftList(p.id)}
+            </article>
+          ),
+        )}
+      </div>
+    );
+  }
+  if (!person) {
+    const proposals =
+      tab === "Suggestions"
+        ? suggestions(book).filter((item) => !reviewed.includes(item.key))
+        : [];
+    const list = sorted.filter(
+      (p) =>
+        matches(p.id) &&
+        recipient(p.id) &&
+        (tab === "Groups" ? group(p.id) : !group(p.id)),
+    );
+    return (
+      <div className="book">
+        <div className="book-line">
           <button
             className="primary-button"
             onClick={() => edit({ table: "People" })}
@@ -458,66 +690,183 @@ export function AddressBook() {
             <Plus size={16} />
             Add person
           </button>
-        </div>
-        <button
-          className="secondary-button"
-          onClick={() => {
-            setImporting(true);
-            setReceipt("");
-            report("");
-          }}
-        >
-          Import file
-        </button>
-        {receipt && <p role="status">{receipt}</p>}
-        {book.People.length > 0 && (
-          <input
-            className="text-field"
-            aria-label="Find a person"
-            placeholder="Find a person"
-            value={query}
-            onChange={(e) => search(e.target.value)}
-          />
-        )}
-        {people.map((p) => (
-          <button
-            className="book-line book-row"
-            key={p.id}
-            onClick={() => select(p.id)}
-          >
-            {p.name}
-            <ChevronRight size={16} />
+          <button className="secondary-button" onClick={() => organise({})}>
+            + New group
           </button>
-        ))}
-        {!people.length && (
-          <p>
-            {query
-              ? "No matching people."
-              : "Add someone to start collecting gift ideas and keeping their address history."}
-          </p>
+          <button
+            onClick={() => {
+              setImporting(true);
+              setReceipt("");
+              report("");
+            }}
+          >
+            Import file
+          </button>
+        </div>
+        {receipt && <p role="status">{receipt}</p>}
+        <div className="tabs">
+          {["People", "Groups", "Suggestions"].map((t) => (
+            <button
+              key={t}
+              aria-pressed={tab === t}
+              onClick={() => {
+                switchTab(t);
+                search("");
+                chooseGroup("");
+              }}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+        {tab === "Suggestions" ? (
+          <>
+            <p>
+              Review {proposals.length} possible families by current address or
+              surname. Adjust the members before saving. No one is grouped
+              automatically.
+            </p>
+            {proposals.map(({ key, label, names, draft }) => (
+              <button
+                key={key}
+                className="book-row"
+                onClick={() => organise({ ...draft, suggestion: key })}
+              >
+                <small>
+                  {draft.kind} · {names.length} people
+                </small>
+                <strong>{label}</strong>
+                <p>{names.join(" · ")}</p>Review →
+              </button>
+            ))}
+            {!proposals.length && (
+              <small>
+                No more matches. Create a group to pick members yourself.
+              </small>
+            )}
+          </>
+        ) : (
+          <>
+            {searchBox}
+            <small>
+              {list.length} {tab.toLowerCase()}
+            </small>
+            <div>
+              {list.map((p) => (
+                <button
+                  className="book-line book-row"
+                  key={p.id}
+                  onClick={() => select(p.id)}
+                >
+                  <span>
+                    {p.name}
+                    <small>
+                      {group(p.id)
+                        ? group(p.id)?.kind +
+                          " · " +
+                          group(p.id)?.members.length +
+                          " members"
+                        : groups
+                            .filter((g) => group(g.id)?.members.includes(p.id))
+                            .map((g) => g.name)
+                            .join(" · ")}
+                    </small>
+                  </span>
+                  <ChevronRight size={16} />
+                </button>
+              ))}
+            </div>
+            {!list.length && (
+              <p>
+                {tab === "Groups"
+                  ? "Create a group or review Suggestions."
+                  : "No matching people."}
+              </p>
+            )}
+          </>
         )}
       </div>
     );
   }
-  const gifts = [
-    ...book.Gifts.map((g) => ({ ...g, personal: false })),
-    ...(book.privateGifts ?? []).map((g) => ({ ...g, personal: true })),
-  ].filter((g) => g.personId === selected);
-  const addresses = book.Addresses.filter((a) => a.personId === selected).sort(
-    (a, b) => b.start.localeCompare(a.start),
-  );
+  const current = group(selected);
+  const linked = aliases(selected);
+  const addresses = book.Addresses.filter(
+    (a) => resolve(a.personId) === selected,
+  ).sort((a, b) => b.start.localeCompare(a.start));
   return (
     <div className="book">
       <div className="book-line">
-        <button onClick={() => select("")}>← All people</button>
+        <button onClick={() => select("")}>← Address book</button>
         <button
           className="secondary-button"
-          onClick={() => edit({ table: "People", entry: person })}
+          onClick={() =>
+            current
+              ? organise({ person })
+              : edit({ table: "People", entry: person })
+          }
         >
-          Edit contact
+          {current ? "Edit group" : "Edit contact"}
         </button>
       </div>
-      <h3>{person.name}</h3>
+      <h2>{person.name}</h2>
+      {linked.map((p) => (
+        <div key={p.id}>
+          Also known as {p.name}{" "}
+          <small>{[p.email, p.phone].filter(Boolean).join(" · ")}</small>
+        </div>
+      ))}
+      {current ? (
+        <>
+          <strong>
+            {current.kind} · {current.members.length} members
+          </strong>
+          {individuals
+            .filter((p) => current.members.includes(p.id))
+            .map((p) => (
+              <button
+                className="book-row"
+                key={p.id}
+                onClick={() => select(p.id)}
+              >
+                {p.name}
+                {book.Addresses.filter(
+                  (a) => !a.end && resolve(a.personId) === p.id,
+                ).map((a) => (
+                  <small key={a.id}>
+                    {[a.address, a.country].filter(Boolean).join(", ")}
+                  </small>
+                ))}
+              </button>
+            ))}
+        </>
+      ) : (
+        <>
+          <div className="tags">
+            {groups
+              .filter((g) => group(g.id)?.members.includes(selected))
+              .map((g) => (
+                <button key={g.id} onClick={() => select(g.id)}>
+                  {g.name}
+                </button>
+              ))}
+            <button onClick={() => organise({ members: [selected] })}>
+              + Start group
+            </button>
+          </div>
+          <div className="book-line">
+            <button onClick={() => organise({ person, merge: true })}>
+              Merge duplicate
+            </button>
+            {!linked.length &&
+              !groups.some((g) => group(g.id)?.members.includes(selected)) && (
+                <button onClick={() => organise({ person })}>
+                  Convert to group
+                </button>
+              )}
+          </div>
+        </>
+      )}
+
       {person.email && <a href={"mailto:" + person.email}>{person.email}</a>}
       {person.phone && <a href={"tel:" + person.phone}>{person.phone}</a>}
       <div className="book-line">
@@ -529,35 +878,7 @@ export function AddressBook() {
           + Add gift
         </button>
       </div>
-      {["Planned", "Given"].map((status) => {
-        const list = gifts
-          .filter((g) => g.status === status)
-          .sort((a, b) => b.date.localeCompare(a.date));
-        return (
-          <section key={status}>
-            <small>
-              {status} · {list.length}
-            </small>
-            {list.map((g) => (
-              <button
-                className="book-row"
-                key={String(g.personal) + g.id}
-                onClick={() =>
-                  edit({ table: "Gifts", entry: g, personal: g.personal })
-                }
-              >
-                {g.personal && (
-                  <>
-                    <LockKeyhole size={13} /> Only me ·{" "}
-                  </>
-                )}
-                {g.name}
-                <small>{[g.date, g.notes].filter(Boolean).join(" · ")}</small>
-              </button>
-            ))}
-          </section>
-        );
-      })}
+      {giftList(selected)}
       <div className="book-line">
         <strong>Address history</strong>
         <button

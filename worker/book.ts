@@ -1,5 +1,15 @@
 import { importSchema, planImport } from "../src/bookImport";
-import { schemas, change, type Table, type Entry } from "../src/book";
+import {
+  organisation,
+  organise,
+  validOrganisation,
+  type Book,
+  type Organisation,
+  schemas,
+  change,
+  type Table,
+  type Entry,
+} from "../src/book";
 import { SheetStore, rowData } from "./sheets";
 
 import type { Routes } from "./config";
@@ -47,8 +57,21 @@ class BookStore extends SheetStore {
     tables.forEach((t) => params.append("ranges", t + "!A:G"));
     const data = await this.api("/values:batchGet?" + params);
     const rows: Partial<Record<Table, Entry[]>> = {};
+    const metadata = new Map<string, Organisation>();
+    let columnFree = false;
     tables.forEach((t, i) => {
       const [header, ...values] = data.valueRanges[i].values;
+      if (t === "People") {
+        columnFree = !header[4] && values.every((v: unknown[]) => !v[4]);
+        if (header[4] === "Organisation")
+          for (const cells of values) {
+            if (cells[4])
+              metadata.set(
+                String(cells[0]),
+                organisation.parse(JSON.parse(cells[4])),
+              );
+          }
+      }
       const keys = Object.keys(schemas[t].shape);
       if (keys.some((k, j) => header[j] !== k)) throw Error("headers");
       const ids = new Set();
@@ -63,6 +86,57 @@ class BookStore extends SheetStore {
     });
     return {
       rows,
+      metadata,
+      organise: async (cmd: import("zod").infer<typeof organise>) => {
+        const people = rows.People! as Book["People"];
+        const index = people.findIndex((p) => p.id === cmd.id);
+        const old = people[index];
+        const sheetId = sheets.find((s) => s.title === "People")!.sheetId;
+        if (
+          !columnFree &&
+          data.valueRanges[tables.indexOf("People")].values[0][4] !==
+            "Organisation"
+        )
+          return false;
+        const entry = {
+          id: cmd.id,
+          name: cmd.value.kind === "Alias" ? old.name : cmd.name,
+          email: old?.email ?? "",
+          phone: old?.phone ?? "",
+        };
+        const requests = [];
+        if (columnFree)
+          requests.push({
+            updateCells: {
+              start: { sheetId, rowIndex: 0, columnIndex: 4 },
+              rows: [rowData(["title"], { title: "Organisation" })],
+              fields: "userEnteredValue",
+            },
+          });
+        const cells = {
+          rows: [
+            rowData([...Object.keys(schemas.People.shape), "metadata"], {
+              ...entry,
+              metadata: JSON.stringify(cmd.value),
+            }),
+          ],
+          fields: "userEnteredValue",
+        };
+        requests.push(
+          index < 0
+            ? { appendCells: { sheetId, ...cells } }
+            : {
+                updateCells: {
+                  start: { sheetId, rowIndex: index + 1, columnIndex: 0 },
+                  ...cells,
+                },
+              },
+        );
+        await this.api(":batchUpdate", { requests });
+        metadata.set(cmd.id, cmd.value);
+        people[index < 0 ? people.length : index] = entry;
+        return true;
+      },
       append: async (plan: ReturnType<typeof planImport>) => {
         const requests = [];
         for (const table of tables) {
@@ -141,13 +215,18 @@ export async function bookRequest(
         503,
       );
     const id = routes.privateGifts.get(actor);
+    let grouping = null;
     let action = null;
     let incoming = null;
     if (request.method === "POST") {
       const raw = await request.text();
       if (raw.length > 750000) return reply({}, 413);
       const input = JSON.parse(raw);
-      if (input?.format) {
+      if (input?.action === "organise") {
+        const parsed = organise.safeParse(input);
+        if (!parsed.success || management) return reply({}, 400);
+        grouping = parsed.data;
+      } else if (input?.format) {
         const parsed = importSchema.safeParse(input);
         if (!parsed.success) return reply({}, 400);
         incoming = parsed.data;
@@ -192,6 +271,19 @@ export async function bookRequest(
           Gifts: plan.Gifts.length,
         });
     }
+    if (grouping) {
+      if (
+        !validOrganisation(
+          {
+            ...shared.rows,
+            organisation: Object.fromEntries(shared.metadata),
+          } as Book,
+          grouping,
+        ) ||
+        !(await shared.organise(grouping))
+      )
+        return reply({}, 409);
+    }
     if (action) {
       const parsed = schemas[action.table].safeParse(action.entry);
       if (!parsed.success) return reply({}, 400);
@@ -208,6 +300,7 @@ export async function bookRequest(
     }
     return reply({
       ...shared.rows,
+      organisation: Object.fromEntries(shared.metadata),
       setupEnabled,
       privateGifts: personal?.rows.Gifts,
     });

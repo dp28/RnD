@@ -1,4 +1,4 @@
-import { ContactRound } from "lucide-react";
+import { ContactRound, Gift } from "lucide-react";
 import { AddressBook } from "./AddressBook";
 import {
   useEffect,
@@ -114,7 +114,7 @@ export function App() {
     () => localStorage.getItem("rnd-list") || "groceries",
   );
   const [modal, setModal] = useState<
-    "book" | "settings" | "categories" | "new-list" | "lists" | null
+    "settings" | "categories" | "new-list" | "lists" | null
   >(null);
   const [editing, setEditing] = useState<Item | null>(null);
   const [theme, setTheme] = useState(
@@ -208,6 +208,38 @@ export function App() {
     setUndoItems([]);
     setNotice("Completed items restored");
   };
+  const [route, navigate] = useState(location.hash);
+  useEffect(() => {
+    const change = () => {
+      navigate(location.hash);
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener("hashchange", change);
+    return () => window.removeEventListener("hashchange", change);
+  }, []);
+  const page = route.split("?")[0];
+  if (page === "#addresses" || page === "#gifts")
+    return (
+      <main className="directory">
+        <nav>
+          <a href="#shopping">← Shopping</a>
+          <a
+            aria-current={page === "#addresses" ? "page" : undefined}
+            href="#addresses"
+          >
+            Address book
+          </a>
+          <a
+            aria-current={page === "#gifts" ? "page" : undefined}
+            href="#gifts"
+          >
+            Gifts
+          </a>
+        </nav>
+        <h1>{page === "#addresses" ? "Address book" : "Gifts"}</h1>
+        <AddressBook key={route} giftsPage={page === "#gifts"} />
+      </main>
+    );
   return (
     <div className="app-shell">
       <aside
@@ -261,10 +293,19 @@ export function App() {
           className="sidebar-settings"
           onClick={() => {
             setMobileLists(false);
-            setModal("book");
+            location.hash = "addresses";
           }}
         >
-          <ContactRound size={18} /> People & gifts
+          <ContactRound size={18} /> Address book
+        </button>
+        <button
+          className="sidebar-settings"
+          onClick={() => {
+            setMobileLists(false);
+            location.hash = "gifts";
+          }}
+        >
+          <Gift size={18} /> Gifts
         </button>
         <div className="sidebar-bottom">
           <div className="sidebar-note">
@@ -438,8 +479,8 @@ export function App() {
               />
               <div className="list-toolbar">
                 <span>
-                  <span className="tiny-dot" />{" "}
-                  {items.length} {items.length === 1 ? "item" : "items"}
+                  <span className="tiny-dot" /> {items.length}{" "}
+                  {items.length === 1 ? "item" : "items"}
                 </span>
                 <button onClick={() => setModal("categories")}>
                   <Settings2 size={14} /> Arrange categories
@@ -635,11 +676,6 @@ export function App() {
           onClose={() => setModal(null)}
         />
       )}
-      {modal === "book" && (
-        <Modal title="People & gifts" onClose={() => setModal(null)}>
-          <AddressBook />
-        </Modal>
-      )}
       {modal === "lists" && (
         <ManageLists
           selected={list?.id}
@@ -655,10 +691,7 @@ export function App() {
         />
       )}
       {modal === "settings" && (
-        <Modal
-          title="Settings"
-          onClose={() => setModal(null)}
-        >
+        <Modal title="Settings" onClose={() => setModal(null)}>
           <div className="settings-section">
             <label className="field-label">Appearance</label>
             <div className="segmented">
@@ -1036,10 +1069,7 @@ function EditItem({
   const [categoryId, setCategory] = useState(item.categoryId);
   const [saving, setSaving] = useState(false);
   return (
-    <Modal
-      title="Edit item"
-      onClose={onClose}
-    >
+    <Modal title="Edit item" onClose={onClose}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
