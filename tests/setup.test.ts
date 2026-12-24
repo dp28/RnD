@@ -137,3 +137,26 @@ it("fills an empty people cell or appends a new actor without replacing a link",
   });
   await expect(config.connect("shopping", "replacement")).rejects.toThrow();
 });
+it("creates a user-owned diary without sharing it or publishing it in Config", async () => {
+  const { request, link, google } = fixture();
+  const auth = await request("/api/setup?feature=diary");
+  const params = new URL(auth.headers.get("location")!).searchParams;
+  expect(params.get("access_type")).toBe("offline");
+  google
+    .mockResolvedValueOnce(
+      Response.json({ access_token: "token", refresh_token: "refresh" }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ user: { emailAddress: "a@example.org" } }),
+    )
+    .mockResolvedValueOnce(Response.json({ spreadsheetId: "private" }));
+  const res = await request(
+    callbackPath + "?state=" + params.get("state") + "&code=ok",
+  );
+  expect(await res.text()).toContain("Private diary connected");
+  expect(google.mock.calls.at(-1)?.[0]).toBe(
+    "https://sheets.googleapis.com/v4/spreadsheets",
+  );
+  expect(google).toHaveBeenCalledTimes(3);
+  expect(link).not.toHaveBeenCalled();
+});

@@ -1,0 +1,203 @@
+.diary {
+  max-width: 800px;
+  margin: auto;
+  padding: 16px clamp(10px, 3vw, 28px) 60px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.diary fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.diary .line,
+.diary button,
+.diary a,
+.diary small {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.diary .line {
+  justify-content: space-between;
+}
+.diary button,
+.diary a {
+  display: inline-flex;
+  justify-content: center;
+  font-weight: 600;
+  color: var(--green);
+  font-size: 14px;
+  text-decoration: none;
+  padding: 10px;
+  border-radius: 10px;
+}
+.diary button:hover,
+.diary a:hover {
+  background: var(--green-soft);
+}
+.diary h1,
+.diary h2,
+.diary .story {
+  font-family: Georgia, serif;
+  font-weight: 400;
+  margin: 0;
+}
+.diary h1 {
+  margin-right: auto;
+  font-size: 29px;
+}
+.diary h2 {
+  font-size: clamp(21px, 4vw, 28px);
+  line-height: 1.3;
+}
+.diary small {
+  color: var(--text);
+  font-size: 12px;
+  opacity: 0.8;
+}
+.diary section,
+.diary .calendar {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: clamp(14px, 3vw, 28px);
+  border-radius: 18px;
+  margin-top: 16px;
+  box-shadow: var(--shadow);
+}
+.diary .calendar {
+  padding: 10px;
+}
+.diary .strip {
+  display: flex;
+  position: relative;
+  overflow: auto;
+  gap: 5px;
+  padding: 5px 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.diary .strip button {
+  flex: 1 0 54px;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 5px;
+  background: var(--input);
+}
+.diary .strip:first-child button {
+  flex-basis: 66px;
+}
+.diary .strip strong {
+  font-size: 18px;
+}
+.diary i {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 100%;
+}
+.diary i.missing {
+  background: #dc8543;
+}
+.diary button[aria-pressed="true"],
+.diary .solid {
+  background: var(--green);
+  color: var(--panel);
+}
+.diary .solid:hover {
+  opacity: 0.85;
+  background: var(--green);
+}
+.diary input,
+.diary select,
+.diary textarea {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--line);
+  background: var(--input);
+  padding: 11px;
+  border-radius: 10px;
+}
+.diary .line > input,
+.diary label {
+  flex: 1;
+  min-width: 120px;
+}
+.diary .calendar input {
+  max-width: 148px;
+  font-size: 13px;
+  padding: 7px;
+}
+.diary .calendar .line {
+  margin: 6px 3px 0;
+  gap: 2px;
+}
+.diary label,
+.diary .response {
+  display: block;
+  margin: 15px 0;
+  font-weight: 600;
+}
+.diary label > *,
+.diary .response > * {
+  margin-top: 6px;
+  font-weight: 400;
+}
+.diary .story {
+  font-size: 20px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  margin: 16px 0;
+  min-height: 130px;
+}
+.diary textarea.story {
+  min-height: 32vh;
+  resize: vertical;
+  padding: 16px;
+}
+.diary .actions {
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+.diary .tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 8px;
+}
+.diary img {
+  width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+  border-radius: 12px;
+}
+.diary [role="alert"] {
+  color: var(--danger);
+  padding: 14px;
+}
+.diary progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 4px;
+  accent-color: var(--green);
+}
+.diary summary {
+  cursor: pointer;
+  padding: 10px;
+}
+.diary .version {
+  padding: 12px;
+  background: var(--input);
+  margin: 8px 0;
+}
+.diary .version p,
+.diary .response p {
+  white-space: pre-wrap;
+}

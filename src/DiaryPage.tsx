@@ -1,0 +1,892 @@
+import { useEffect, useState, useRef, type ReactNode } from "react";
+import {
+  ArrowLeft,
+  BookOpen,
+  LockKeyhole,
+  Settings2,
+  MapPin,
+  ImagePlus,
+  Star,
+  Check,
+  PenLine,
+  X,
+  ExternalLink,
+} from "lucide-react";
+import {
+  today,
+  iso,
+  due,
+  question,
+  type Imported,
+  imported,
+  type Entry,
+  type Question,
+} from "./diary";
+import { parseDiaryCSV, review } from "./diaryImport";
+import "./diary.css";
+
+type Snapshot = {
+  actor: string;
+  connect?: boolean;
+  enabled?: boolean;
+  url: string;
+  entry: Entry;
+  dates: string[];
+  questions: Question[];
+  revision: string;
+};
+const setup = (feature: string) => "/api/setup?feature=" + feature;
+async function api(date: string, actor?: string, body?: unknown, picker = "") {
+  const params = new URLSearchParams({
+    date,
+    zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
+  if (picker) params.set("picker", picker);
+  const r = await fetch("/api/diary?" + params, {
+    cache: "no-store",
+    redirect: "error",
+    method: body ? "POST" : "GET",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Diary-Owner": actor || "",
+    },
+    body: JSON.stringify(body),
+  });
+  const data = (await r.json()) as Snapshot & {
+    error?: string;
+    images: string[];
+    authorize?: boolean;
+  };
+  if (!r.ok) throw Error(data.error || "Check your connection.");
+  return data;
+}
+function Calendar({
+  date,
+  dates,
+  select,
+}: {
+  date: string;
+  dates: string[];
+  select: (d: string) => void;
+}) {
+  const [y, m, d] = date.split("-").map(Number);
+  const now = today(),
+    year = +now.slice(0, 4),
+    first = Math.min(year - 6, y, ...dates.map((v) => +v.slice(0, 4)));
+  const marked = new Set(dates);
+  const wrap = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    wrap.current
+      ?.querySelectorAll<HTMLElement>("[aria-pressed=true]")
+      .forEach((el) => {
+        const row = el.parentElement!;
+        row.scrollLeft = el.offsetLeft - (row.clientWidth - el.clientWidth) / 2;
+      });
+  }, [date]);
+  const strip = (length: number, render: (n: number) => ReactNode) => (
+    <div className="strip">
+      {Array.from({ length }, (_, i) => render(i + 1))}
+    </div>
+  );
+  function jump(a: number, b: number) {
+    select(
+      [
+        now,
+        iso(new Date(a, b - 1, Math.min(d, new Date(a, b, 0).getDate()))),
+      ].sort()[0],
+    );
+  }
+  return (
+    <div ref={wrap} className="calendar">
+      {strip(year - first + 1, (i) => (
+        <button
+          key={i}
+          aria-pressed={first + i - 1 === y}
+          onClick={() => jump(first + i - 1, m)}
+        >
+          {first + i - 1}
+        </button>
+      ))}
+      {strip(12, (i) => (
+        <button
+          key={i}
+          aria-pressed={i === m}
+          disabled={iso(new Date(y, i - 1, 1)) > now}
+          onClick={() => jump(y, i)}
+        >
+          {new Date(y, i - 1, 1).toLocaleString("en-GB", { month: "short" })}
+        </button>
+      ))}
+      {strip(new Date(y, m, 0).getDate(), (i) => {
+        const day = new Date(y, m - 1, i),
+          key = iso(day),
+          missing = key <= now && !marked.has(key);
+        return (
+          <button
+            key={i}
+            aria-label={key + (missing ? ", missing entry" : "")}
+            aria-pressed={i === d}
+            disabled={key > now}
+            onClick={() => select(key)}
+          >
+            <small>{day.toLocaleString("en-GB", { weekday: "short" })}</small>
+            <strong>{i}</strong>
+            <i className={missing ? "missing" : ""} />
+          </button>
+        );
+      })}
+      <div className="line">
+        <small>
+          <i className="missing" /> Missing entry
+        </small>
+        <input
+          type="date"
+          aria-label="Jump to date"
+          value={date}
+          max={now}
+          min="1000-01-01"
+          onChange={(e) => {
+            if (e.target.value && e.target.validity.valid)
+              select(e.target.value);
+          }}
+        />
+        <button onClick={() => select(now)}>Today</button>
+      </div>
+    </div>
+  );
+}
+async function thumbnail(src: string) {
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  const canvas = document.createElement("canvas");
+  for (let size = 640; size >= 160; size -= 80) {
+    const scale = Math.min(1, size / Math.max(img.width, img.height));
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
+    canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const url = canvas.toDataURL("image/jpeg", 0.78);
+    if (url.length <= 48000) return url;
+  }
+  throw Error("Photo is too large.");
+}
+function Photos({
+  entry,
+  actor,
+  change,
+  q,
+}: {
+  entry: Entry;
+  actor: string;
+  change?: (photos: Entry["photos"]) => void;
+  q?: string;
+}) {
+  const [step, setStep] = useState("start"),
+    [link, setLink] = useState(""),
+    [error, setError] = useState("");
+  const group = entry.photos.filter((p) => p.question === q);
+  async function pick() {
+    setError("");
+    try {
+      const res = await api(entry.date, actor, {}, step);
+      if (res.authorize) {
+        setLink(setup("photos"));
+        setStep("start");
+        return;
+      }
+      if (res.url) {
+        setLink(res.url);
+        setStep("finish");
+        return;
+      }
+      if (entry.photos.length + res.images.length > 16)
+        throw Error("Choose up to 16 photos per entry.");
+      const photos = await Promise.all(
+        res.images.map(async (s: string, i: number) => ({
+          src: await thumbnail(s),
+          question: q,
+          primary: !group.length && i === 0,
+        })),
+      );
+      change?.([...entry.photos, ...photos]);
+      setLink("");
+      setStep("start");
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+  function tile(p: Entry["photos"][number]) {
+    return (
+      <div className="tile" key={entry.photos.indexOf(p)}>
+        <img src={p.src} alt="Diary photo" />
+        {change && (
+          <div className="line">
+            <button
+              aria-pressed={p.primary}
+              onClick={() =>
+                change(
+                  entry.photos.map((x) =>
+                    x === p ? { ...x, primary: !x.primary } : x,
+                  ),
+                )
+              }
+            >
+              <Star size={15} fill={p.primary ? "currentColor" : "none"} />{" "}
+              Primary
+            </button>
+            <button
+              aria-label="Remove photo"
+              onClick={() => change(entry.photos.filter((x) => x !== p))}
+            >
+              <X size={16} />
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+  const rest = group.filter((p) => !p.primary);
+  return (
+    <div>
+      <div className="tiles">
+        {group.filter((p) => change || p.primary).map(tile)}
+      </div>
+      {!change && rest.length > 0 && (
+        <details>
+          <summary>More photos ({rest.length})</summary>
+          <div className="tiles">{rest.map(tile)}</div>
+        </details>
+      )}
+      {change && (
+        <div className="line">
+          {link && (
+            <a href={link} target="_blank" rel="noreferrer">
+              {step === "start" ? "Connect Google Photos" : "Open picker"} ↗
+            </a>
+          )}
+          <button onClick={pick}>
+            <ImagePlus size={17} />
+            {step === "start"
+              ? link
+                ? "Check connection"
+                : "Choose photos"
+              : "Import selection"}
+          </button>
+          {link && (
+            <button
+              onClick={() => {
+                setLink("");
+                setStep("start");
+              }}
+            >
+              Cancel
+            </button>
+          )}
+        </div>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
+export function Diary() {
+  const [data, set] = useState<Snapshot>(),
+    [date, setDate] = useState(today),
+    [draft, edit] = useState<Entry>(),
+    [settings, configure] = useState(false),
+    [error, warn] = useState(""),
+    [busy, wait] = useState(true);
+  const dirty =
+    !!draft && JSON.stringify(draft) !== JSON.stringify(data?.entry);
+  const leave = () => !dirty || confirm("Discard unsaved changes?");
+  useEffect(() => {
+    function hide() {
+      set(undefined);
+      edit(undefined);
+    }
+    function restore(e: PageTransitionEvent) {
+      if (e.persisted) location.reload();
+    }
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", restore);
+    return () => {
+      window.removeEventListener("pagehide", hide);
+      window.removeEventListener("pageshow", restore);
+    };
+  }, []);
+  useEffect(() => {
+    if (!dirty) return;
+    const ask = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [dirty]);
+  async function load(day = date, op?: unknown) {
+    wait(true);
+    warn("");
+    let saved = false;
+    try {
+      if (op) {
+        await api(day, data?.actor, op);
+        saved = true;
+      }
+      const next: Snapshot = await api(day);
+      set(next);
+      setDate(day);
+      edit(
+        !next.connect && day === today() && !next.dates.includes(day)
+          ? next.entry
+          : undefined,
+      );
+      return true;
+    } catch (e) {
+      warn(
+        saved
+          ? "Saved. Reload to see the latest entry."
+          : e instanceof Error
+            ? e.message
+            : "Check your connection.",
+      );
+      return false;
+    } finally {
+      wait(false);
+    }
+  }
+  useEffect(() => {
+    void load();
+  }, []);
+  const entry = draft || data?.entry;
+  const patch = (v: Partial<Entry>) => edit((old) => old && { ...old, ...v });
+  const photos = (q?: string) =>
+    entry &&
+    data && (
+      <Photos
+        key={date + (q || "") + !!draft}
+        entry={entry}
+        actor={data.actor}
+        q={q}
+        change={draft ? (p) => patch({ photos: p }) : undefined}
+      />
+    );
+  function locate() {
+    if (!navigator.geolocation)
+      return warn("Location unavailable. Enter a place manually.");
+    const target = date;
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) =>
+        edit((old) =>
+          old?.date === target
+            ? {
+                ...old,
+                location:
+                  coords.latitude.toFixed(5) +
+                  ", " +
+                  coords.longitude.toFixed(5),
+              }
+            : old,
+        ),
+      () => warn("Location unavailable. Enter a place manually."),
+      { timeout: 10000 },
+    );
+  }
+  const choose = (day: string) => {
+    if (day !== date && leave()) void load(day);
+  };
+  return (
+    <div className="diary">
+      <header className="line">
+        <a href="/" aria-label="Back to RnD">
+          <ArrowLeft size={20} />
+        </a>
+        <BookOpen size={23} />
+        <h1>Diary</h1>
+        <small title={data?.actor}>
+          <LockKeyhole size={14} /> Private
+        </small>
+        {entry && (
+          <button
+            disabled={busy}
+            onClick={() => {
+              if (leave()) {
+                if (!settings) edit(undefined);
+                else if (date === today() && !data?.dates.includes(date))
+                  edit(data?.entry);
+                configure(!settings);
+                warn("");
+              }
+            }}
+          >
+            <Settings2 size={17} />
+            {settings ? "Done" : "Settings"}
+          </button>
+        )}
+      </header>
+      {error && (
+        <div role="alert">
+          {error}{" "}
+          <a href={setup("diary")} target="_blank" rel="noreferrer">
+            Reconnect
+          </a>{" "}
+          <button onClick={() => leave() && load()}>Reload</button>
+        </div>
+      )}
+      {busy && <progress aria-label="Loading diary" />}
+      <fieldset disabled={busy}>
+        {data?.connect ? (
+          <section>
+            <h2>Your private diary</h2>
+            <p>
+              Use {data.actor} to create a spreadsheet in your own Google Drive.
+              Entries stay separate from household lists.
+            </p>
+            {data.enabled ? (
+              <>
+                <a
+                  className="solid"
+                  href={setup("diary")}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Create private sheet
+                </a>{" "}
+                <button onClick={() => load()}>Check connection</button>
+              </>
+            ) : (
+              <p>Enable Google OAuth setup to connect your diary.</p>
+            )}
+          </section>
+        ) : (
+          data &&
+          entry &&
+          (settings ? (
+            <Settings
+              key={data.actor}
+              data={data}
+              save={(op) => load(date, op)}
+            />
+          ) : (
+            <>
+              <Calendar date={date} dates={data.dates} select={choose} />
+              <section>
+                <div className="line">
+                  <h2>
+                    {new Date(date + "T12:00").toLocaleDateString("en-GB", {
+                      weekday: "long",
+                      day: "numeric",
+                      month: "long",
+                      year: "numeric",
+                    })}
+                  </h2>
+                  {!draft && (
+                    <button onClick={() => edit(entry)}>
+                      <PenLine size={16} /> Edit
+                    </button>
+                  )}
+                </div>
+                <a
+                  href={"https://photos.google.com/search/" + date}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open in Google Photos <ExternalLink size={14} />
+                </a>
+                {photos()}
+                {draft ? (
+                  <textarea
+                    className="story"
+                    aria-label="Diary entry"
+                    placeholder="How was your day?"
+                    maxLength={49000}
+                    value={entry.text}
+                    onChange={(e) => patch({ text: e.target.value })}
+                  />
+                ) : (
+                  <p className="story">
+                    {entry.text ||
+                      (!data.dates.includes(date)
+                        ? "No entry for this day."
+                        : "")}
+                  </p>
+                )}
+                {draft ? (
+                  <div className="line">
+                    <input
+                      aria-label="Location"
+                      placeholder="Add a place"
+                      maxLength={250}
+                      value={entry.location}
+                      onChange={(e) => patch({ location: e.target.value })}
+                    />
+                    <button onClick={locate}>
+                      <MapPin size={16} /> Use location
+                    </button>
+                  </div>
+                ) : (
+                  entry.location && (
+                    <p>
+                      <MapPin size={16} /> {entry.location}
+                    </p>
+                  )
+                )}
+                {data.questions
+                  .filter(
+                    (q) =>
+                      due(q, date) ||
+                      entry.answers[q.id] ||
+                      entry.photos.some((p) => p.question === q.id),
+                  )
+                  .map((q) => {
+                    const value = entry.answers[q.id] || "",
+                      answer = (v: string) =>
+                        patch({ answers: { ...entry.answers, [q.id]: v } });
+                    return (
+                      <div className="response" key={q.id}>
+                        <b>{q.label}</b>
+                        {q.kind === "Photo" ? (
+                          photos(q.id)
+                        ) : !draft ? (
+                          <p>{value || "—"}</p>
+                        ) : q.kind === "Multiple choice" ? (
+                          <select
+                            aria-label={q.label}
+                            value={value}
+                            onChange={(e) => answer(e.target.value)}
+                          >
+                            <option value="">Select…</option>
+                            {q.options.map((o) => (
+                              <option key={o}>{o}</option>
+                            ))}
+                          </select>
+                        ) : q.kind === "Number" ? (
+                          <input
+                            type="number"
+                            step="any"
+                            aria-label={q.label}
+                            value={value}
+                            onChange={(e) => answer(e.target.value)}
+                          />
+                        ) : (
+                          <textarea
+                            aria-label={q.label}
+                            maxLength={5000}
+                            value={value}
+                            onChange={(e) => answer(e.target.value)}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                {entry.updated && (
+                  <small>
+                    Last updated{" "}
+                    {entry.updated.includes("T")
+                      ? new Date(entry.updated).toLocaleString("en-GB")
+                      : entry.updated}
+                  </small>
+                )}
+                {draft && (
+                  <div className="line actions">
+                    <button onClick={() => leave() && edit(undefined)}>
+                      Cancel
+                    </button>
+                    <button
+                      className="solid"
+                      onClick={() => load(date, { type: "save", entry })}
+                    >
+                      <Check size={17} /> Save entry
+                    </button>
+                  </div>
+                )}
+              </section>
+            </>
+          ))
+        )}
+      </fieldset>
+    </div>
+  );
+}
+function Settings({
+  data,
+  save,
+}: {
+  data: Snapshot;
+  save: (op: unknown) => Promise<boolean>;
+}) {
+  const [kind, type] = useState<Question["kind"]>("Text"),
+    [repeat, cadence] = useState("Daily"),
+    [error, warn] = useState("");
+  const update = (questions: Question[]) =>
+    save({ type: "settings", revision: data.revision, questions });
+  return (
+    <>
+      <section>
+        <h2>Questions</h2>
+        {data.questions.map((q) => (
+          <div className="line response" key={q.id}>
+            <div>
+              <b>{q.label}</b>
+              <small>
+                {q.kind} · Every {q.interval} day(s) from {q.start} ·{" "}
+                {q.count || "Unlimited"}
+              </small>
+            </div>
+            <button
+              onClick={() =>
+                update(
+                  data.questions.map((v) =>
+                    v === q ? { ...q, archived: !q.archived } : v,
+                  ),
+                )
+              }
+            >
+              {q.archived ? "Restore" : "Archive"}
+            </button>
+          </div>
+        ))}
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const form = e.currentTarget,
+              f = new FormData(form);
+            const q = question.safeParse({
+              id: crypto.randomUUID(),
+              kind,
+              label: f.get("label"),
+              options: [
+                ...new Set(
+                  String(f.get("choices") || "")
+                    .split("\n")
+                    .map((s) => s.trim())
+                    .filter(Boolean),
+                ),
+              ],
+              interval:
+                repeat === "Daily"
+                  ? 1
+                  : repeat === "Weekly"
+                    ? 7
+                    : Number(f.get("interval")),
+              start: f.get("start"),
+              count: Number(f.get("count")) || null,
+              archived: false,
+            });
+            if (!q.success)
+              return warn(
+                "Check your question and provide at least two distinct choices for multiple choice.",
+              );
+            warn("");
+            if (await update([...data.questions, q.data])) {
+              form.reset();
+              type("Text");
+              cadence("Daily");
+            }
+          }}
+        >
+          <label>
+            New question
+            <input
+              required
+              name="label"
+              maxLength={200}
+              placeholder="What made you smile?"
+            />
+          </label>
+          <label>
+            Response
+            <select
+              value={kind}
+              onChange={(e) => type(e.target.value as Question["kind"])}
+            >
+              {question.shape.kind.options.map((v) => (
+                <option key={v}>{v}</option>
+              ))}
+            </select>
+          </label>
+          {kind === "Multiple choice" && (
+            <label>
+              Choices, one per line
+              <textarea required name="choices" />
+            </label>
+          )}
+          <div className="line">
+            <label>
+              First date
+              <input name="start" type="date" defaultValue={today()} required />
+            </label>
+            <label>
+              Repeat
+              <select value={repeat} onChange={(e) => cadence(e.target.value)}>
+                <option>Daily</option>
+                <option>Weekly</option>
+                <option>Custom</option>
+              </select>
+            </label>
+          </div>
+          {repeat === "Weekly" && (
+            <small>Repeats on the weekday of the first date.</small>
+          )}
+          {repeat === "Custom" && (
+            <label>
+              Every how many days?
+              <input
+                type="number"
+                required
+                name="interval"
+                min="1"
+                max="3650"
+                defaultValue="3"
+              />
+            </label>
+          )}
+          <label>
+            Number of occurrences
+            <input type="number" min="1" name="count" placeholder="No limit" />
+          </label>
+          <button className="solid">Add question</button>
+        </form>
+        {error && <p role="alert">{error}</p>}
+      </section>
+      <section>
+        <h2>Private storage</h2>
+        <p>{data.actor}</p>
+        <a href={data.url} target="_blank" rel="noreferrer">
+          Open private Google Sheet ↗
+        </a>
+        <ImportDiary data={data} save={save} />
+      </section>
+    </>
+  );
+}
+function ImportDiary({
+  data,
+  save,
+}: {
+  data: Snapshot;
+  save: (op: unknown) => Promise<boolean>;
+}) {
+  const [rows, preview] = useState<Imported[]>([]),
+    [error, warn] = useState(""),
+    [choices, choose] = useState<Record<string, string>>({});
+  const { unique, conflicts } = review(rows);
+  const selected = [...unique];
+  const dates = new Set(data.dates);
+  let issue = "";
+  for (const versions of conflicts) {
+    let kept = 0;
+    versions.forEach((row, i) => {
+      const value = choices[row.date + "-" + i];
+      if (!value) issue = "Review every duplicate before importing.";
+      else if (value !== "skip") {
+        selected.push({ ...row, date: value });
+        kept++;
+      }
+    });
+    if (!kept && !issue)
+      issue = "Keep at least one version of " + versions[0].date + ".";
+  }
+  for (const row of selected) {
+    if (dates.has(row.date) || row.date > today()) {
+      issue = "Existing, duplicate or future date: " + row.date;
+      break;
+    }
+    dates.add(row.date);
+  }
+  return (
+    <>
+      <label>
+        Import diary CSV or JSON
+        <input
+          type="file"
+          accept=".csv,.json"
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            preview([]);
+            warn("");
+            choose({});
+            if (!file) return;
+            try {
+              const source = await file.text();
+              const r = file.name.toLowerCase().endsWith(".csv")
+                ? parseDiaryCSV(source)
+                : imported.array().parse(JSON.parse(source));
+              if (!r.length) throw Error("No entries found.");
+              preview(r);
+            } catch (e) {
+              warn(e instanceof Error ? e.message : "Invalid file.");
+            }
+          }}
+        />
+      </label>
+      {error && <p role="alert">{error}</p>}
+      {rows.length > 0 && (
+        <>
+          <p>
+            {unique.length} unique entries · {conflicts.length} dates to review
+          </p>
+          {conflicts.map((versions) => (
+            <details key={versions[0].date}>
+              <summary>
+                {versions[0].date} ·{" "}
+                {versions.every((v, i) => choices[v.date + "-" + i])
+                  ? "Reviewed"
+                  : "Review"}
+              </summary>
+              {versions.map((v, i) => {
+                const key = v.date + "-" + i;
+                return (
+                  <div className="version" key={key}>
+                    <small>
+                      {i === 0 ? "Latest · " : ""}
+                      {v.updated}
+                    </small>
+                    <p>{v.text}</p>
+                    <div className="line">
+                      <button
+                        aria-pressed={choices[key] === v.date}
+                        onClick={() => choose({ ...choices, [key]: v.date })}
+                      >
+                        Keep date
+                      </button>
+                      <button
+                        aria-pressed={choices[key] === "skip"}
+                        onClick={() => choose({ ...choices, [key]: "skip" })}
+                      >
+                        Skip
+                      </button>
+                      <label>
+                        Move to
+                        <input
+                          type="date"
+                          max={today()}
+                          value={
+                            choices[key] === "skip" || choices[key] === v.date
+                              ? ""
+                              : choices[key] || ""
+                          }
+                          onChange={(e) =>
+                            choose({ ...choices, [key]: e.target.value })
+                          }
+                        />
+                      </label>
+                    </div>
+                  </div>
+                );
+              })}
+            </details>
+          ))}
+          {issue && <p>{issue}</p>}
+          <button
+            disabled={!!issue}
+            className="solid"
+            onClick={async () => {
+              if (await save({ type: "import", rows: selected })) preview([]);
+            }}
+          >
+            Import {selected.length} entries
+          </button>
+        </>
+      )}
+    </>
+  );
+}

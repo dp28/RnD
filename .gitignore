@@ -9,3 +9,11 @@ test-results/
 *.local
 *service-account*.json
 *credentials*.json
+
+# Private diary exports and import batches
+[Dd]iary-import/
+[Dd]iary*.csv
+[Dd]iary*.json
+[Dd]iary*.xlsx
+Entries.json
+Review.json

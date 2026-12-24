@@ -1,0 +1,128 @@
+import { it, expect, vi, afterEach } from "vitest";
+import { blank, due, question } from "../src/diary";
+import { diaryRequest } from "../worker/diary";
+import type { Env } from "../worker";
+afterEach(() => vi.unstubAllGlobals());
+it("counts calendar days including leap day and stops after 12", () => {
+  const q = question.parse({
+    id: crypto.randomUUID(),
+    kind: "Text",
+    label: "Daily question",
+    interval: 3,
+    start: "2024-02-26",
+    count: 12,
+    options: [],
+    archived: false,
+  });
+  expect(
+    [
+      "2024-02-23",
+      "2024-02-26",
+      "2024-02-29",
+      "2024-03-01",
+      "2024-03-30",
+      "2024-04-02",
+    ].map((d) => due(q, d)),
+  ).toEqual([false, true, true, false, true, false]);
+  expect(due({ ...q, interval: 7 }, "2024-03-04")).toBe(true);
+});
+const actor = "a@example.com";
+function fixture(shared = false) {
+  const storage = {
+    get: (k: string) =>
+      k === "diary:" + actor ? { id: "onlyA", refresh: "secret" } : undefined,
+  } as unknown as DurableObjectStorage;
+  const google = vi.fn(async (url: string) => {
+    if (url.includes("oauth2")) return Response.json({ access_token: "token" });
+    expect(url).toContain("onlyA");
+    if (url.includes("drive/v3"))
+      return Response.json({
+        ownedByMe: true,
+        shared,
+        owners: [{ emailAddress: actor }],
+      });
+    if (url.includes("batchGet"))
+      return Response.json({
+        valueRanges: [
+          { values: [["Date"], ["Questions"], ["2024-01-01"]] },
+          {},
+        ],
+      });
+    return Response.json({});
+  });
+  vi.stubGlobal("fetch", google);
+  const call = (email = actor, body?: unknown, date = "2024-01-02") =>
+    diaryRequest(
+      new Request("https://app/api/diary?date=" + date, {
+        method: body ? "POST" : "GET",
+        headers: { "X-RnD-Actor": email, "X-Diary-Owner": actor },
+        body: JSON.stringify(body),
+      }),
+      {} as Env,
+      storage,
+    );
+  return { call, google };
+}
+it("does not expose a connected diary or its dates to a second actor", async () => {
+  const { call, google } = fixture();
+  const other = await call("b@example.com");
+  expect(await other.json()).toEqual({
+    actor: "b@example.com",
+    enabled: false,
+    connect: true,
+  });
+  expect(google).not.toHaveBeenCalled();
+  const mine = await call();
+  expect(mine.headers.get("cache-control")).toContain("no-store");
+  expect(await mine.json()).toMatchObject({
+    dates: ["2024-01-01"],
+    entry: blank("2024-01-02"),
+  });
+});
+it("refuses shared files before accessing Sheets", async () => {
+  const { call, google } = fixture(true);
+  expect((await call()).status).toBe(403);
+  expect(google).toHaveBeenCalledTimes(2);
+});
+it("refuses duplicate imports and future access without writing", async () => {
+  const { call, google } = fixture();
+  const row = { date: "2024-01-02", text: "a", updated: "" };
+  expect((await call(actor, { type: "import", rows: [row, row] })).status).toBe(
+    409,
+  );
+  expect((await call(actor, undefined, "2999-01-01")).status).toBe(400);
+  expect(google.mock.calls.some(([url]) => url.includes("batchUpdate"))).toBe(
+    false,
+  );
+});
+it("writes literal text and sorts imported rows atomically", async () => {
+  const { call, google } = fixture();
+  const row = { date: "2024-01-03", text: "=1+1", updated: "" };
+  expect(
+    (
+      await call(actor, {
+        type: "import",
+        rows: [row, { ...row, date: "2024-01-02" }],
+      })
+    ).status,
+  ).toBe(200);
+  const [, init] = google.mock.calls.at(-1)! as unknown as [
+    string,
+    RequestInit,
+  ];
+  const { rows } = JSON.parse(String(init.body)).requests[0].appendCells;
+  expect(rows[0].values[0].userEnteredValue.stringValue).toBe("2024-01-02");
+  expect(rows[1].values[1].userEnteredValue).toEqual({ stringValue: "=1+1" });
+});
+import { parseDiaryCSV, review } from "../src/diaryImport";
+it("preserves multiline CSV text and isolates conflicts without changing dates", () => {
+  const rows = parseDiaryCSV(
+    'Date,Entry,Last updated\r\n2024-01-01 ,"A, ""quote""\r\nline",\r\n2024-01-01,new,2024-01-02\r\n2024-01-02,,',
+  );
+  const { unique, conflicts } = review(rows);
+  expect(unique).toEqual([]);
+  expect(conflicts[0].map((r) => r.text)).toEqual([
+    "new",
+    'A, "quote"\r\nline',
+  ]);
+});
