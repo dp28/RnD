@@ -321,12 +321,38 @@ function Photos({
     </div>
   );
 }
+// The geolocation API timeout may exclude time waiting for permission.
+function currentLocation(timeout: number): Promise<string> {
+  return new Promise<string>((resolve) => {
+    const timer = window.setTimeout(() => resolve(""), timeout);
+    const finish = (value: string) => {
+      window.clearTimeout(timer);
+      resolve(value);
+    };
+    try {
+      if (!navigator.geolocation) return finish("");
+      navigator.geolocation.getCurrentPosition(
+        ({ coords }) =>
+          finish(
+            coords.latitude.toFixed(5) + ", " + coords.longitude.toFixed(5),
+          ),
+        () => finish(""),
+        { timeout, maximumAge: 30000 },
+      );
+    } catch {
+      finish("");
+    }
+  });
+}
+
 export function Diary() {
   const [data, set] = useState<Snapshot>(),
     [date, setDate] = useState(today),
     [draft, edit] = useState<Entry>(),
     [settings, configure] = useState(false),
     [error, warn] = useState(""),
+    [autoLocate, setAutoLocate] = useState(true),
+    [locationNote, setLocationNote] = useState(""),
     [busy, wait] = useState(true);
   const dirty =
     !!draft && JSON.stringify(draft) !== JSON.stringify(data?.entry);
@@ -366,6 +392,8 @@ export function Diary() {
       }
       const next: Snapshot = await api(day);
       set(next);
+      setAutoLocate(true);
+      setLocationNote("");
       setDate(day);
       edit(
         !next.connect && day === today() && !next.dates.includes(day)
@@ -409,26 +437,36 @@ export function Diary() {
         change={draft ? (p) => patch({ photos: p }) : undefined}
       />
     );
-  function locate() {
-    if (!navigator.geolocation)
-      return warn("Location unavailable. Enter a place manually.");
-    const target = date;
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) =>
-        edit((old) =>
-          old?.date === target
-            ? {
-                ...old,
-                location:
-                  coords.latitude.toFixed(5) +
-                  ", " +
-                  coords.longitude.toFixed(5),
-              }
-            : old,
-        ),
-      () => warn("Location unavailable. Enter a place manually."),
-      { timeout: 10000 },
+  const newEntry = !!data && !data.connect && !data.dates.includes(date);
+  async function locate() {
+    wait(true);
+    setLocationNote("Finding your location…");
+    const location = await currentLocation(10000);
+    if (location) patch({ location });
+    setLocationNote(
+      location ? "" : "Location unavailable. You can enter a place manually.",
     );
+    wait(false);
+  }
+  async function saveEntry(entry: Entry) {
+    const hasContent =
+      entry.text.trim() ||
+      entry.photos.length ||
+      Object.values(entry.answers).some(Boolean);
+    if (!newEntry || !autoLocate || entry.location.trim() || !hasContent) {
+      await load(date, { type: "save", entry });
+      return;
+    }
+    wait(true);
+    setLocationNote("Finding your location…");
+    const location = await currentLocation(5000);
+    setLocationNote("");
+    const saved = await load(date, {
+      type: "save",
+      entry: { ...entry, location },
+    });
+    if (saved && !location)
+      setLocationNote("Saved without a location. Edit to add one.");
   }
   const choose = (day: string) => {
     if (day !== date && leave()) void load(day);
@@ -519,7 +557,12 @@ export function Diary() {
                     })}
                   </h2>
                   {!draft && (
-                    <button onClick={() => edit(entry)}>
+                    <button
+                      onClick={() => {
+                        setLocationNote("");
+                        edit(entry);
+                      }}
+                    >
                       <PenLine size={16} /> Edit
                     </button>
                   )}
@@ -553,18 +596,34 @@ export function Diary() {
                   </p>
                 )}
                 {draft ? (
-                  <div className="line">
-                    <input
-                      aria-label="Location"
-                      placeholder="Add a place"
-                      maxLength={250}
-                      value={entry.location}
-                      onChange={(e) => patch({ location: e.target.value })}
-                    />
-                    <button onClick={locate}>
-                      <MapPin size={16} /> Use location
-                    </button>
-                  </div>
+                  <>
+                    <div className="line">
+                      <input
+                        aria-label="Location"
+                        placeholder="Add a place"
+                        maxLength={250}
+                        value={entry.location}
+                        onChange={(e) => {
+                          patch({ location: e.target.value });
+                          setAutoLocate(false);
+                          setLocationNote("");
+                        }}
+                      />
+                      <button onClick={locate}>
+                        <MapPin size={16} /> Use location
+                      </button>
+                    </div>
+                    {newEntry && !entry.location.trim() && (
+                      <label className="auto-location">
+                        <input
+                          type="checkbox"
+                          checked={autoLocate}
+                          onChange={(e) => setAutoLocate(e.target.checked)}
+                        />
+                        Add my current location on save
+                      </label>
+                    )}
+                  </>
                 ) : (
                   entry.location && (
                     <p>
@@ -572,6 +631,7 @@ export function Diary() {
                     </p>
                   )
                 )}
+                {locationNote && <small role="status">{locationNote}</small>}
                 {data.questions
                   .filter(
                     (q) =>
@@ -633,10 +693,7 @@ export function Diary() {
                     <button onClick={() => leave() && edit(undefined)}>
                       Cancel
                     </button>
-                    <button
-                      className="solid"
-                      onClick={() => load(date, { type: "save", entry })}
-                    >
+                    <button className="solid" onClick={() => saveEntry(entry)}>
                       <Check size={17} /> Save entry
                     </button>
                   </div>
