@@ -36,8 +36,10 @@ test("private diary on mobile", async ({ page }) => {
   const editor = page.getByLabel("Diary entry", { exact: true });
   await editor.fill("First entry");
   await page.getByText("Save entry").click();
-  await expect(page.getByText("First entry")).toBeVisible();
-  await page.getByLabel("Jump to date").fill("2024-02-29");
+  await expect(page.locator("p.story")).toHaveText("First entry");
+  const jump = page.getByLabel("Jump to date");
+  await jump.fill("2024-02-29");
+  await expect(jump).toHaveValue("2024-02-29");
   await expect(page.getByText("No entry for this day.")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "2024-02-29, missing entry" }),

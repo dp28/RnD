@@ -145,9 +145,9 @@ function Calendar({
           value={date}
           max={now}
           min="1000-01-01"
-          onChange={(e) => {
-            if (e.target.value && e.target.validity.valid)
-              select(e.target.value);
+          onInput={(e) => {
+            const { value, validity } = e.currentTarget;
+            if (value && validity.valid) select(value);
           }}
         />
         <button onClick={() => select(now)}>Today</button>
@@ -864,8 +864,8 @@ function ImportDiary({
                               ? ""
                               : choices[key] || ""
                           }
-                          onChange={(e) =>
-                            choose({ ...choices, [key]: e.target.value })
+                          onInput={(e) =>
+                            choose({ ...choices, [key]: e.currentTarget.value })
                           }
                         />
                       </label>
