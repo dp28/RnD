@@ -1,4 +1,8 @@
 import { test, expect } from "@playwright/test";
+
+// Keep the API mock active after the first navigation in WebKit.
+test.use({ serviceWorkers: "block" });
+
 test("private diary on mobile", async ({ page }) => {
   const entries = new Map();
   let questions: unknown[] = [];
