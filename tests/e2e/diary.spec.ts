@@ -4,6 +4,9 @@ import { test, expect } from "@playwright/test";
 test.use({ serviceWorkers: "block" });
 
 test("private diary on mobile", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "geolocation", { value: undefined });
+  });
   const entries = new Map();
   let questions: unknown[] = [];
   await page.route("**/api/diary?*", (route) => {
@@ -99,4 +102,89 @@ test("private diary on mobile", async ({ page }) => {
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+});
+
+test("automatic location is optional and only requested on a new save", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    let calls = 0;
+    Object.defineProperty(navigator, "geolocation", {
+      value: {
+        getCurrentPosition(success: Function, fail: Function) {
+          document.documentElement.dataset.calls = String(++calls);
+          if (calls === 1)
+            success({ coords: { latitude: 12.345678, longitude: -1.234567 } });
+          else if (calls === 2) fail({ code: 1 });
+        },
+      },
+    });
+  });
+  const records = new Map();
+  await page.route("**/api/diary?*", (route) => {
+    const req = route.request(),
+      date = new URL(req.url()).searchParams.get("date")!;
+    if (req.method() === "POST") {
+      records.set(date, req.postDataJSON().entry);
+      return route.fulfill({ json: { saved: true } });
+    }
+    return route.fulfill({
+      json: {
+        actor: "user@example.com",
+        dates: [...records.keys()],
+        questions: [],
+        entry: records.get(date) || {
+          date,
+          text: "",
+          answers: {},
+          photos: [],
+          location: "",
+          updated: "",
+        },
+      },
+    });
+  });
+  await page.goto("/?diary");
+  const editor = page.getByLabel("Diary entry", { exact: true });
+  const auto = page.getByLabel("Add my current location on save");
+  const calls = () => page.locator("html").getAttribute("data-calls");
+  async function save(text: string) {
+    await editor.fill(text);
+    await page.getByText("Save entry").click();
+    await expect(page.locator("p.story")).toHaveText(text, { timeout: 9000 });
+  }
+  await expect(auto).toBeChecked();
+  expect(await calls()).toBeNull();
+  await save("Automatic");
+  await expect(page.getByText("12.34568, -1.23457")).toBeVisible();
+  const edit = page.getByText("Edit", { exact: true });
+  await edit.click();
+  await save("Edited");
+  await expect(page.getByText("12.34568, -1.23457")).toBeVisible();
+  const jump = page.getByLabel("Jump to date");
+  async function start(date: string) {
+    await jump.fill(date);
+    await expect(jump).toHaveValue(date);
+    await edit.click();
+  }
+  await start("2024-02-01");
+  await auto.uncheck();
+  await save("Opted out");
+  expect(records.get("2024-02-01").location).toBe("");
+  await edit.click();
+  await save("Still opted out");
+  await start("2024-02-02");
+  await page.getByLabel("Location", { exact: true }).fill("Home");
+  await save("Manual");
+  expect(records.get("2024-02-02").location).toBe("Home");
+  expect(await calls()).toBe("1");
+  await start("2024-02-03");
+  await save("Denied");
+  expect(records.get("2024-02-03").location).toBe("");
+  await expect(page.getByText(/Saved without a location/)).toBeVisible();
+  expect(await calls()).toBe("2");
+  await start("2024-02-04");
+  await save("Timed out");
+  expect(records.get("2024-02-04").location).toBe("");
+  expect(await calls()).toBe("3");
 });
