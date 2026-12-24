@@ -1,6 +1,9 @@
-import { useEffect, useState, useRef, type ReactNode } from "react";
+import { useEffect, useState, useRef } from "react";
 import {
   ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  CalendarDays,
   BookOpen,
   LockKeyhole,
   Settings2,
@@ -83,11 +86,6 @@ function Calendar({
         row.scrollLeft = el.offsetLeft - (row.clientWidth - el.clientWidth) / 2;
       });
   }, [date]);
-  const strip = (length: number, render: (n: number) => ReactNode) => (
-    <div className="strip">
-      {Array.from({ length }, (_, i) => render(i + 1))}
-    </div>
-  );
   function jump(a: number, b: number) {
     select(
       [
@@ -98,60 +96,91 @@ function Calendar({
   }
   return (
     <div ref={wrap} className="calendar">
-      {strip(year - first + 1, (i) => (
+      <div className="date-tools">
         <button
-          key={i}
-          aria-pressed={first + i - 1 === y}
-          onClick={() => jump(first + i - 1, m)}
+          aria-label="Previous month"
+          disabled={y === 1000 && m === 1}
+          onClick={() => jump(y, m - 1)}
         >
-          {first + i - 1}
+          <ChevronLeft size={17} />
         </button>
-      ))}
-      {strip(12, (i) => (
+        <select
+          aria-label="Month"
+          value={m}
+          onChange={(e) => jump(y, +e.target.value)}
+        >
+          {Array.from({ length: 12 }, (_, j) => (
+            <option
+              key={j}
+              value={j + 1}
+              disabled={iso(new Date(y, j, 1)) > now}
+            >
+              {new Date(y, j, 1).toLocaleString("en-GB", { month: "short" })}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Year"
+          value={y}
+          onChange={(e) => jump(+e.target.value, m)}
+        >
+          {Array.from({ length: year - first + 1 }, (_, j) => (
+            <option key={j}>{year - j}</option>
+          ))}
+        </select>
         <button
-          key={i}
-          aria-pressed={i === m}
-          disabled={iso(new Date(y, i - 1, 1)) > now}
-          onClick={() => jump(y, i)}
+          aria-label="Next month"
+          disabled={iso(new Date(y, m, 1)) > now}
+          onClick={() => jump(y, m + 1)}
         >
-          {new Date(y, i - 1, 1).toLocaleString("en-GB", { month: "short" })}
+          <ChevronRight size={17} />
         </button>
-      ))}
-      {strip(new Date(y, m, 0).getDate(), (i) => {
-        const day = new Date(y, m - 1, i),
-          key = iso(day),
-          missing = key <= now && !marked.has(key);
-        return (
-          <button
-            key={i}
-            aria-label={key + (missing ? ", missing entry" : "")}
-            aria-pressed={i === d}
-            disabled={key > now}
-            onClick={() => select(key)}
-          >
-            <small>{day.toLocaleString("en-GB", { weekday: "short" })}</small>
-            <strong>{i}</strong>
-            <i className={missing ? "missing" : ""} />
-          </button>
-        );
-      })}
-      <div className="line">
-        <small>
-          <i className="missing" /> Missing entry
-        </small>
-        <input
-          type="date"
-          aria-label="Jump to date"
-          value={date}
-          max={now}
-          min="1000-01-01"
-          onChange={(e) => {
-            if (e.target.value && e.target.validity.valid)
-              select(e.target.value);
-          }}
-        />
         <button onClick={() => select(now)}>Today</button>
+        <label className="jump-date" title="Jump to date">
+          <CalendarDays size={17} />
+          <input
+            type="date"
+            aria-label="Jump to date"
+            value={date}
+            max={now}
+            min="1000-01-01"
+            onClick={(e) => {
+              if (e.currentTarget.showPicker) {
+                e.preventDefault();
+                e.currentTarget.showPicker();
+              }
+            }}
+            onChange={(e) => {
+              if (e.target.value && e.target.validity.valid)
+                select(e.target.value);
+            }}
+          />
+        </label>
       </div>
+      <div className="strip">
+        {Array.from({ length: new Date(y, m, 0).getDate() }, (_, j) => {
+          const i = j + 1;
+          const day = new Date(y, m - 1, i),
+            key = iso(day),
+            missing = key <= now && !marked.has(key);
+          return (
+            <button
+              key={i}
+              aria-label={key + (missing ? ", missing entry" : "")}
+              aria-pressed={i === d}
+              disabled={key > now}
+              onClick={() => select(key)}
+            >
+              <small>{day.toLocaleString("en-GB", { weekday: "short" })}</small>
+              <strong>{i}</strong>
+              <i className={missing ? "missing" : ""} />
+            </button>
+          );
+        })}
+      </div>
+      <small className="date-key">
+        <i className="missing" /> Missing entry
+      </small>
     </div>
   );
 }

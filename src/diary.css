@@ -67,30 +67,49 @@
   margin-top: 16px;
   box-shadow: var(--shadow);
 }
+.diary .strip small {
+  color: inherit;
+}
+@media (max-width: 350px) {
+  .diary header.line {
+    gap: 3px;
+  }
+  .diary header button,
+  .diary header a {
+    padding-inline: 4px;
+  }
+}
 .diary .calendar {
-  padding: 10px;
+  padding: 6px 9px;
+  margin-top: 8px;
 }
 .diary .strip {
   display: flex;
   position: relative;
-  overflow: auto;
-  gap: 5px;
-  padding: 5px 0;
+  overflow-x: auto;
+  gap: 4px;
+  padding: 4px 0;
   scrollbar-width: thin;
   scrollbar-color: var(--line) transparent;
 }
 .diary .strip button {
-  flex: 1 0 54px;
+  flex: 1 0 max(40px, calc((100% - 24px) / 7));
   flex-direction: column;
-  gap: 4px;
-  padding: 9px 5px;
+  gap: 2px;
+  padding: 5px 2px;
   background: var(--input);
 }
-.diary .strip:first-child button {
-  flex-basis: 66px;
+@media (min-width: 600px) {
+  .diary .strip button {
+    flex-basis: calc((100% - 48px) / 13);
+  }
 }
 .diary .strip strong {
-  font-size: 18px;
+  font-size: 16px;
+}
+.diary .date-key {
+  font-size: 11px;
+  margin: 1px 4px;
 }
 .diary i {
   display: inline-block;
@@ -129,14 +148,50 @@
   flex: 1;
   min-width: 120px;
 }
-.diary .calendar input {
-  max-width: 148px;
-  font-size: 13px;
-  padding: 7px;
+.diary .date-tools {
+  display: flex;
+  align-items: center;
+  gap: 3px;
 }
-.diary .calendar .line {
-  margin: 6px 3px 0;
-  gap: 2px;
+.diary .date-tools button,
+.diary .date-tools select,
+.diary .date-tools .jump-date {
+  width: auto;
+  min-width: 0;
+  min-height: 34px;
+  margin: 0;
+  padding: 4px;
+  font-size: 14px;
+  color: var(--green);
+  font-weight: 600;
+}
+.diary .date-tools button {
+  min-width: 28px;
+}
+.diary .date-tools button:last-of-type {
+  margin-left: auto;
+  padding-inline: 6px;
+}
+.diary .date-tools .jump-date {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+}
+.diary .jump-date:focus-within {
+  outline: 2px solid var(--green);
+  border-radius: 8px;
+}
+.diary .date-tools .jump-date > * {
+  margin: 0;
+}
+.diary .jump-date input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
 }
 .diary label,
 .diary .response {
