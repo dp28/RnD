@@ -44,6 +44,12 @@ test("private diary on mobile", async ({ page }) => {
   const jump = page.getByLabel("Jump to date");
   await jump.fill("2024-02-29");
   await expect(jump).toHaveValue("2024-02-29");
+  const photos = page.getByRole("link", { name: /^Google Photos/ });
+  await expect(photos).toHaveText("Google Photos · February 29, 2024");
+  await expect(photos).toHaveAttribute(
+    "href",
+    "https://photos.google.com/search/February%2029%2C%202024",
+  );
   await expect(page.getByText("No entry for this day.")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "2024-02-29, missing entry" }),
@@ -56,6 +62,10 @@ test("private diary on mobile", async ({ page }) => {
   await page.getByLabel("Month", { exact: true }).selectOption("3");
   await expect(jump).toHaveValue("2024-03-29");
   await page.getByRole("button", { name: "2024-03-31, missing entry" }).click();
+  await expect(photos).toHaveAttribute(
+    "href",
+    "https://photos.google.com/search/March%2031%2C%202024",
+  );
   await page.getByLabel("Next month").click();
   await expect(jump).toHaveValue("2024-04-30");
   await page.getByText("Settings").click();
