@@ -41,6 +41,21 @@ test("private diary on mobile", async ({ page }) => {
   });
   await page.goto("/?diary");
   const editor = page.getByLabel("Diary entry", { exact: true });
+  await page.route("**/api/diary?*picker=start", (route) =>
+    route.fulfill({
+      status: 403,
+      json: { error: "Google Photos Picker API is disabled." },
+    }),
+  );
+  await page.getByText("Choose photos").click();
+  await expect(page.getByRole("alert")).toContainText("Picker API is disabled");
+  await page
+    .getByLabel("Device photos")
+    .setInputFiles("public/icons/icon-192.png");
+  await expect(page.getByAltText("Diary photo")).toHaveAttribute(
+    "src",
+    /^data:image\/jpeg;base64,/,
+  );
   await editor.fill("First entry");
   await page.getByText("Save entry").click();
   await expect(page.locator("p.story")).toHaveText("First entry");
@@ -49,10 +64,21 @@ test("private diary on mobile", async ({ page }) => {
   await expect(jump).toHaveValue("2024-02-29");
   const photos = page.getByRole("link", { name: /^Google Photos/ });
   await expect(photos).toHaveText("Google Photos · February 29, 2024");
-  await expect(photos).toHaveAttribute(
-    "href",
-    "https://photos.google.com/search/February%2029%2C%202024",
-  );
+  async function checkSearch(day: string) {
+    const url = "https://photos.google.com/search/" + day;
+    if (await page.evaluate(() => /Android/i.test(navigator.userAgent))) {
+      await expect(photos).toHaveAttribute(
+        "href",
+        "intent://photos.google.com/search/" +
+          day +
+          "#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=" +
+          encodeURIComponent(url) +
+          ";end",
+      );
+      await expect(page.getByText("Web link")).toHaveAttribute("href", url);
+    } else await expect(photos).toHaveAttribute("href", url);
+  }
+  await checkSearch("February%2029%202024");
   await expect(page.getByText("No entry for this day.")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "2024-02-29, missing entry" }),
@@ -65,10 +91,7 @@ test("private diary on mobile", async ({ page }) => {
   await page.getByLabel("Month", { exact: true }).selectOption("3");
   await expect(jump).toHaveValue("2024-03-29");
   await page.getByRole("button", { name: "2024-03-31, missing entry" }).click();
-  await expect(photos).toHaveAttribute(
-    "href",
-    "https://photos.google.com/search/March%2031%2C%202024",
-  );
+  await checkSearch("March%2031%202024");
   await page.getByLabel("Next month").click();
   await expect(jump).toHaveValue("2024-04-30");
   await page.getByText("Settings").click();

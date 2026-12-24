@@ -213,35 +213,58 @@ function Photos({
   const [step, setStep] = useState("start"),
     [link, setLink] = useState(""),
     [error, setError] = useState("");
+  const files = useRef<HTMLInputElement>(null);
+  const [working, setWorking] = useState(false);
   const group = entry.photos.filter((p) => p.question === q);
-  async function pick() {
+  async function pick(local?: File[]) {
     setError("");
+    setWorking(true);
     try {
-      const res = await api(entry.date, actor, {}, step);
-      if (res.authorize) {
-        setLink(setup("photos"));
-        setStep("start");
-        return;
+      let sources: (string | File)[];
+      if (local) sources = local;
+      else {
+        const res = await api(entry.date, actor, {}, step);
+        if (res.authorize) {
+          setLink(setup("photos"));
+          setStep("start");
+          setError(res.error || "");
+          return;
+        }
+        if (res.url) {
+          setLink(res.url);
+          setStep("finish");
+          return;
+        }
+        sources = res.images;
       }
-      if (res.url) {
-        setLink(res.url);
-        setStep("finish");
-        return;
-      }
-      if (entry.photos.length + res.images.length > 16)
+      if (entry.photos.length + sources.length > 16)
         throw Error("Choose up to 16 photos per entry.");
-      const photos = await Promise.all(
-        res.images.map(async (s: string, i: number) => ({
-          src: await thumbnail(s),
+      // Decode one full-size device image at a time on mobile.
+      const photos: Entry["photos"] = [];
+      for (const source of sources) {
+        const src =
+          typeof source === "string"
+            ? source
+            : await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result));
+                reader.onerror = () =>
+                  reject(Error("Could not read this photo."));
+                reader.readAsDataURL(source);
+              });
+        photos.push({
+          src: await thumbnail(src),
           question: q,
-          primary: !group.length && i === 0,
-        })),
-      );
+          primary: !group.length && !photos.length,
+        });
+      }
       change?.([...entry.photos, ...photos]);
       setLink("");
       setStep("start");
     } catch (e) {
-      setError(String(e));
+      setError(e instanceof Error ? e.message : "Could not add photos.");
+    } finally {
+      setWorking(false);
     }
   }
   function tile(p: Entry["photos"][number]) {
@@ -297,7 +320,7 @@ function Photos({
               {step === "start" ? "Connect Google Photos" : "Open picker"} ↗
             </a>
           )}
-          <button onClick={pick}>
+          <button disabled={working} onClick={() => pick()}>
             <ImagePlus size={17} />
             {step === "start"
               ? link
@@ -305,11 +328,31 @@ function Photos({
                 : "Choose photos"
               : "Import selection"}
           </button>
+          <input
+            type="file"
+            hidden
+            style={{ display: "none" }}
+            accept="image/*"
+            multiple
+            aria-label="Device photos"
+            ref={files}
+            onChange={(e) => {
+              const selected = Array.from(e.target.files || []);
+              e.target.value = "";
+              if (selected.length) void pick(selected);
+            }}
+          />
+          <button disabled={working} onClick={() => files.current?.click()}>
+            From device
+          </button>
+          {working && <small role="status">Loading photos…</small>}
           {link && (
             <button
+              disabled={working}
               onClick={() => {
                 setLink("");
                 setStep("start");
+                setError("");
               }}
             >
               Cancel
@@ -426,6 +469,18 @@ export function Diary() {
     year: "numeric",
   });
   const patch = (v: Partial<Entry>) => edit((old) => old && { ...old, ...v });
+  const searchUrl =
+    "https://photos.google.com/search/" +
+    encodeURIComponent(photosDay.replace(",", ""));
+  const android = /Android/i.test(navigator.userAgent);
+  // Android App Links may route a web search to the Photos home screen.
+  const browserSearch = android
+    ? "intent://" +
+      searchUrl.slice("https://".length) +
+      "#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=" +
+      encodeURIComponent(searchUrl) +
+      ";end"
+    : searchUrl;
   const photos = (q?: string) =>
     entry &&
     data && (
@@ -568,15 +623,17 @@ export function Diary() {
                   )}
                 </div>
                 <a
-                  href={
-                    "https://photos.google.com/search/" +
-                    encodeURIComponent(photosDay)
-                  }
-                  target="_blank"
+                  href={browserSearch}
+                  target={android ? undefined : "_blank"}
                   rel="noreferrer"
                 >
                   Google Photos · {photosDay} <ExternalLink size={14} />
                 </a>
+                {android && (
+                  <a href={searchUrl} target="_blank" rel="noreferrer">
+                    Web link
+                  </a>
+                )}
                 {photos()}
                 {draft ? (
                   <textarea

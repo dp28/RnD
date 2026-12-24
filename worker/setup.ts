@@ -175,7 +175,7 @@ export async function setup(
         },
       });
     }
-    const { access_token, refresh_token } = await google(
+    const { access_token, refresh_token, scope, expires_in } = await google(
       "https://oauth2.googleapis.com/token",
       {
         method: "POST",
@@ -199,6 +199,17 @@ export async function setup(
         body: body ? JSON.stringify(body) : undefined,
       });
     if (feature === "photos") {
+      if (
+        typeof scope === "string" &&
+        !scope
+          .split(" ")
+          .includes(
+            "https://www.googleapis.com/auth/photospicker.mediaitems.readonly",
+          )
+      )
+        return finish(
+          "Google Photos permission was not granted. Connect again and allow access to selected photos.",
+        );
       const user = await google(
         "https://openidconnect.googleapis.com/v1/userinfo",
         { headers: { Authorization: "Bearer " + access_token } },
@@ -207,7 +218,7 @@ export async function setup(
         return finish("Choose your RnD account.");
       await storage.put("photos:" + actor, {
         token: access_token,
-        until: Date.now() + 3300000,
+        until: Date.now() + Math.max(0, Number(expires_in ?? 3600) - 60) * 1000,
       });
       return finish(
         "Google Photos connected. Return to the diary and choose photos.",

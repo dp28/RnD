@@ -202,3 +202,19 @@ it("confirms installed-app handoffs without starting OAuth on a direct link", as
   );
   expect(put).toHaveBeenCalledTimes(1);
 });
+
+it("does not report Photos as connected after partial consent", async () => {
+  const { request, google } = fixture();
+  const auth = await request("/api/setup?feature=photos");
+  const state = new URL(auth.headers.get("location")!).searchParams.get(
+    "state",
+  );
+  google.mockResolvedValueOnce(
+    Response.json({ access_token: "token", scope: "openid email" }),
+  );
+  const res = await request(callbackPath + "?state=" + state + "&code=ok");
+  expect(await res.text()).toContain(
+    "Google Photos permission was not granted",
+  );
+  expect(google).toHaveBeenCalledTimes(1);
+});
