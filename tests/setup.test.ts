@@ -160,3 +160,45 @@ it("creates a user-owned diary without sharing it or publishing it in Config", a
   expect(google).toHaveBeenCalledTimes(3);
   expect(link).not.toHaveBeenCalled();
 });
+
+it("confirms installed-app handoffs without starting OAuth on a direct link", async () => {
+  const env = {
+    GOOGLE_OAUTH_CLIENT_ID: "id",
+    GOOGLE_OAUTH_CLIENT_SECRET: "secret",
+    CONFIG_SHEET_ID: "config",
+  } as Env;
+  const put = vi.fn();
+  const config = new ConfigStore("{}", "config");
+  const open = (method: string, headers: Record<string, string>) =>
+    setup(
+      new Request("https://app/api/setup?feature=diary", {
+        method,
+        headers: { "X-RnD-Actor": "a@example.org", ...headers },
+      }),
+      env,
+      { put } as unknown as DurableObjectStorage,
+      config,
+    );
+  for (const site of [null, "none"]) {
+    const page = await open("GET", site ? { "Sec-Fetch-Site": site } : {});
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain(
+      'action="/api/setup?feature=diary" method="post"',
+    );
+    expect(page.headers.get("X-Frame-Options")).toBe("DENY");
+  }
+  expect((await open("GET", { "Sec-Fetch-Site": "cross-site" })).status).toBe(
+    403,
+  );
+  expect((await open("POST", {})).status).toBe(403);
+  expect((await open("POST", { Origin: "https://other.example" })).status).toBe(
+    403,
+  );
+  expect(put).not.toHaveBeenCalled();
+  const redirect = await open("POST", { Origin: "https://app" });
+  expect(redirect.status).toBe(303);
+  expect(redirect.headers.get("Location")).toMatch(
+    /^https:\/\/accounts\.google\.com\//,
+  );
+  expect(put).toHaveBeenCalledTimes(1);
+});

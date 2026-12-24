@@ -126,6 +126,7 @@ export default {
         if (
           (["/api/config", "/api/setup", callbackPath].includes(url.pathname) &&
             request.method === "GET") ||
+          (url.pathname === "/api/setup" && request.method === "POST") ||
           ((url.pathname === "/api/diary" ||
             url.pathname === "/api/sync" ||
             url.pathname === "/api/book") &&

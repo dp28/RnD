@@ -32,6 +32,35 @@ function finish(message: string) {
     },
   );
 }
+// Installed apps can hand a new tab to the browser without Fetch Metadata.
+// A direct navigation may display this page, but it must never start OAuth.
+function confirmSetup(feature: Feature) {
+  const name = {
+    diary: "your private diary",
+    photos: "Google Photos",
+    people: "People &amp; gifts",
+    "private-gifts": "private gifts",
+  }[feature];
+  return new Response(
+    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>RnD · Confirm setup</title>
+    <body style="font:17px/1.6 system-ui;color:#254637;background:#f6f5f0;margin:10vh auto;padding:24px;max-width:420px">
+    <h2>Connect ${name}</h2><p>Continue if you started this connection in RnD. Choose the same Google account you use to sign in to RnD.</p>
+    <form action="/api/setup?feature=${feature}" method="post">
+      <button style="font:inherit;border:0;border-radius:10px;padding:12px 20px;background:#245b48;color:white">Continue to Google</button>
+    </form></body></html>`,
+    {
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "private, no-store",
+        "Content-Security-Policy":
+          "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com",
+        "Referrer-Policy": "same-origin",
+        "X-Frame-Options": "DENY",
+      },
+    },
+  );
+}
 async function google(url: string, init: RequestInit) {
   const res = await fetch(url, { ...init, signal: AbortSignal.timeout(12000) });
   if (!res.ok) throw Error("Google request failed");
@@ -59,8 +88,6 @@ export async function setup(
     let state: string;
     let verifier: string;
     if (start) {
-      if (request.headers.get("Sec-Fetch-Site") !== "same-origin")
-        return new Response(null, { status: 403 });
       const target = url.searchParams.get("feature");
       if (
         target !== "diary" &&
@@ -69,6 +96,18 @@ export async function setup(
         target !== "private-gifts"
       )
         return new Response(null, { status: 400 });
+      const site = request.headers.get("Sec-Fetch-Site");
+      const post = request.method === "POST";
+      if (
+        (site && site !== "same-origin" && site !== "none") ||
+        (post && request.headers.get("Origin") !== url.origin)
+      ) {
+        return new Response("Open RnD and start the Google connection there.", {
+          status: 403,
+          headers: { "Cache-Control": "no-store" },
+        });
+      }
+      if (!post && site !== "same-origin") return confirmSetup(target);
       feature = target;
       state = crypto.randomUUID();
       verifier = base64url.encode(crypto.getRandomValues(new Uint8Array(32)));

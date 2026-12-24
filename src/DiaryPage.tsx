@@ -260,7 +260,11 @@ function Photos({
       {change && (
         <div className="line">
           {link && (
-            <a href={link} target="_blank" rel="noreferrer">
+            <a
+              href={link}
+              target="_blank"
+              rel={step === "start" ? "noopener" : "noreferrer"}
+            >
               {step === "start" ? "Connect Google Photos" : "Open picker"} ↗
             </a>
           )}
@@ -425,7 +429,7 @@ export function Diary() {
       {error && (
         <div role="alert">
           {error}{" "}
-          <a href={setup("diary")} target="_blank" rel="noreferrer">
+          <a href={setup("diary")} target="_blank" rel="noopener">
             Reconnect
           </a>{" "}
           <button onClick={() => leave() && load()}>Reload</button>
@@ -446,7 +450,7 @@ export function Diary() {
                   className="solid"
                   href={setup("diary")}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener"
                 >
                   Create private sheet
                 </a>{" "}
