@@ -390,6 +390,13 @@ export function Diary() {
     void load();
   }, []);
   const entry = draft || data?.entry;
+  // Use the selected calendar day, independent of device timezone and save time.
+  const photosDay = new Date(date + "T00:00:00Z").toLocaleDateString("en-US", {
+    timeZone: "UTC",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  });
   const patch = (v: Partial<Entry>) => edit((old) => old && { ...old, ...v });
   const photos = (q?: string) =>
     entry &&
@@ -518,11 +525,14 @@ export function Diary() {
                   )}
                 </div>
                 <a
-                  href={"https://photos.google.com/search/" + date}
+                  href={
+                    "https://photos.google.com/search/" +
+                    encodeURIComponent(photosDay)
+                  }
                   target="_blank"
                   rel="noreferrer"
                 >
-                  Open in Google Photos <ExternalLink size={14} />
+                  Google Photos · {photosDay} <ExternalLink size={14} />
                 </a>
                 {photos()}
                 {draft ? (
