@@ -1,4 +1,4 @@
-import { ContactRound, Gift } from "lucide-react";
+import { BookOpen, ContactRound, Gift } from "lucide-react";
 import { AddressBook } from "./AddressBook";
 import {
   useEffect,
@@ -306,6 +306,12 @@ export function App() {
           }}
         >
           <Gift size={18} /> Gifts
+        </button>
+        <button
+          className="sidebar-settings"
+          onClick={() => location.assign("?diary")}
+        >
+          <BookOpen size={18} /> Diary
         </button>
         <div className="sidebar-bottom">
           <div className="sidebar-note">

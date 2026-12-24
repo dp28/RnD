@@ -130,3 +130,16 @@ Optionally set `GEMINI_MODEL` to a currently available model; the default is `ge
 ## Verification before calling the installation complete
 
 Automated checks cover merge semantics, safe clear, history, Sheet atomic writes/deduplication, authentication fail-closed, responsive flows, two-device sharing and offline reload/reconnect using a test backend. Real Google OAuth, service-account access, actual Cloudflare limits and physical iPhone/Android installation require the account setup and a final live check. A successful local test is not evidence those accounts have been connected.
+
+## Private diary
+
+Open **Diary** in the sidebar or visit `/?diary`. Configure [Google OAuth setup](PEOPLE.md#first-use-setup) with Drive and Sheets enabled, a Config sheet, and the existing `/api/setup/callback` redirect URI. Enable Google Photos Picker API and allow the `photospicker.mediaitems.readonly`, `openid` and `email` scopes for optional photo selection.
+
+1. Choose **Create private sheet** and authorize the exact Google account used for Cloudflare Access. Return to the original tab and use **Check connection**.
+2. In **Settings** choose a CSV with the columns `Date,Entry,Last updated` (ISO dates) or a JSON array of string fields `date`, `text`, `updated`. Empty CSV entries are omitted. Review duplicate records locally and explicitly keep, skip or move each version. Import writes a sorted batch and refuses collisions with existing dates. Import only files belonging to the signed-in user.
+3. Weekly questions follow the weekday of their first date. Counts include the first scheduled day, even when unanswered. Archive a question to stop prompting while keeping past answers.
+4. Location is optional and only requested on **Use location**. To add images, choose photos, authorize Google Photos when prompted, open the picker, complete the selection and import it. Save the entry to keep up to 16 compressed previews. Originals stay in Google Photos.
+
+The diary uses the owner's Drive authorization. Leave sharing restricted and keep the Diary tab, header, question row and column order intact. If Drive reports sharing, the app blocks access. The app cannot prevent readers granted direct access through Drive from seeing the file. Never add the diary to Config or share it with the shopping service account.
+
+The Worker stores per-account spreadsheet IDs and OAuth refresh credentials in Durable Object storage. Photos access tokens also reside there with a short application expiry. Treat deployment and storage administrators as trusted. The app does not provide end-to-end encryption. Diary responses bypass the offline cache and entries are not written to browser storage. Close the diary before handing over a device. Saving and loading require connectivity.

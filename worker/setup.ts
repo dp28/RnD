@@ -2,7 +2,7 @@ import { base64url } from "jose";
 import type { ConfigStore } from "./config";
 import type { Env } from "./index";
 
-type Feature = "people" | "private-gifts";
+type Feature = "people" | "private-gifts" | "diary" | "photos";
 type Attempt = {
   state: string;
   verifier: string;
@@ -20,7 +20,7 @@ export function setupEnabled(env: Env) {
 }
 function finish(message: string) {
   return new Response(
-    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RnD · Google Sheets</title><body style="font:17px/1.6 system-ui;color:#254637;background:#f6f5f0;margin:10vh auto;padding:24px;max-width:420px"><h2>People &amp; gifts</h2><p>${message}</p><p>Return to RnD and select <b>Check connection</b>. Your draft stays in the original tab.</p></body></html>`,
+    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RnD · Google Sheets</title><body style="font:17px/1.6 system-ui;color:#254637;background:#f6f5f0;margin:10vh auto;padding:24px;max-width:420px"><h2>RnD</h2><p>${message}</p><p>Return to RnD and select <b>Check connection</b>. Your draft stays in the original tab.</p></body></html>`,
     {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
@@ -62,7 +62,12 @@ export async function setup(
       if (request.headers.get("Sec-Fetch-Site") !== "same-origin")
         return new Response(null, { status: 403 });
       const target = url.searchParams.get("feature");
-      if (target !== "people" && target !== "private-gifts")
+      if (
+        target !== "diary" &&
+        target !== "photos" &&
+        target !== "people" &&
+        target !== "private-gifts"
+      )
         return new Response(null, { status: 400 });
       feature = target;
       state = crypto.randomUUID();
@@ -80,16 +85,16 @@ export async function setup(
       feature = attempt.feature;
       state = attempt.state;
       verifier = attempt.verifier;
-      if (!url.searchParams.get("code"))
-        return finish("Setup cancelled. No gift was saved.");
+      if (!url.searchParams.get("code")) return finish("Setup cancelled.");
     }
+    const diary = feature === "diary" || feature === "photos";
     const personal = feature === "private-gifts";
     const key = personal ? "private-gifts:" + actor : "people";
-    const routes = await config.routes(true);
-    if (personal && !routes.people)
+    const routes = diary ? undefined : await config.routes(true);
+    if (personal && !routes?.people)
       return finish("Set up People &amp; gifts first.");
     const pending = "pending:" + env.CONFIG_SHEET_ID + ":" + key + ":" + actor;
-    if (personal ? routes.privateGifts.has(actor) : routes.people) {
+    if (routes && (personal ? routes.privateGifts.has(actor) : routes.people)) {
       await storage.delete(pending);
       return finish("This spreadsheet is already connected.");
     }
@@ -114,11 +119,14 @@ export async function setup(
             ),
           ),
         ),
-        scope: "https://www.googleapis.com/auth/drive.file",
+        scope:
+          feature === "photos"
+            ? "openid email https://www.googleapis.com/auth/photospicker.mediaitems.readonly"
+            : "https://www.googleapis.com/auth/drive.file",
         login_hint: actor,
         state,
         prompt: "consent",
-        access_type: "online",
+        access_type: feature === "diary" ? "offline" : "online",
       });
       return new Response(null, {
         status: 303,
@@ -128,7 +136,7 @@ export async function setup(
         },
       });
     }
-    const { access_token } = await google(
+    const { access_token, refresh_token } = await google(
       "https://oauth2.googleapis.com/token",
       {
         method: "POST",
@@ -151,11 +159,81 @@ export async function setup(
         method: body ? "POST" : "GET",
         body: body ? JSON.stringify(body) : undefined,
       });
+    if (feature === "photos") {
+      const user = await google(
+        "https://openidconnect.googleapis.com/v1/userinfo",
+        { headers: { Authorization: "Bearer " + access_token } },
+      );
+      if (!user.email_verified || user.email?.toLowerCase() !== actor)
+        return finish("Choose your RnD account.");
+      await storage.put("photos:" + actor, {
+        token: access_token,
+        until: Date.now() + 3300000,
+      });
+      return finish(
+        "Google Photos connected. Return to the diary and choose photos.",
+      );
+    }
     const about = await drive("about?fields=user(emailAddress)");
     if (about.user?.emailAddress?.toLowerCase() !== actor)
       return finish(
         "Choose the Google account matching your RnD sign-in and try again.",
       );
+    if (feature === "diary") {
+      if (!refresh_token) return finish("Allow offline access and try again.");
+      const key = "diary:" + actor;
+      const existing = await storage.get<{ id: string }>(key);
+      const id =
+        existing?.id ??
+        (
+          await google("https://sheets.googleapis.com/v4/spreadsheets", {
+            method: "POST",
+            headers: {
+              Authorization: "Bearer " + access_token,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              properties: { title: "RnD • Private diary" },
+              sheets: [
+                {
+                  properties: {
+                    sheetId: 0,
+                    title: "Diary",
+                    gridProperties: {
+                      rowCount: 5000,
+                      columnCount: 21,
+                      frozenRowCount: 1,
+                    },
+                  },
+                  data: [
+                    {
+                      rowData: [
+                        {
+                          values: [
+                            "Date",
+                            "Entry",
+                            "Last updated",
+                            "Location",
+                            "Answers",
+                            "Photos",
+                          ].map((stringValue) => ({
+                            userEnteredValue: { stringValue },
+                          })),
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            }),
+          })
+        ).spreadsheetId;
+      if (typeof id !== "string" || !/^[-\w]+$/.test(id)) throw Error();
+      await storage.put(key, { id, refresh: refresh_token });
+      return finish(
+        "Private diary connected. Only your Google account owns the sheet.",
+      );
+    }
     const service = JSON.parse(env.GOOGLE_SERVICE_ACCOUNT_JSON!).client_email;
     // A retry after a sharing or Config failure must reuse the newly created file.
     let id = await storage.get<string>(pending);

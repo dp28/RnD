@@ -1,0 +1,84 @@
+import { test, expect } from "@playwright/test";
+
+// Keep the API mock active after the first navigation in WebKit.
+test.use({ serviceWorkers: "block" });
+
+test("private diary on mobile", async ({ page }) => {
+  const entries = new Map();
+  let questions: unknown[] = [];
+  await page.route("**/api/diary?*", (route) => {
+    const req = route.request(),
+      date = new URL(req.url()).searchParams.get("date")!;
+    if (req.method() === "POST") {
+      const op = req.postDataJSON();
+      if (op.type === "save")
+        entries.set(date, { ...op.entry, updated: new Date().toISOString() });
+      else if (op.type === "import")
+        for (const row of op.rows) entries.set(row.date, row);
+      else questions = op.questions;
+      return route.fulfill({ json: { saved: true } });
+    }
+    return route.fulfill({
+      json: {
+        date,
+        dates: Array.from(entries.keys()),
+        actor: "user@example.com",
+        entry: entries.get(date) || {
+          date,
+          text: "",
+          answers: {},
+          photos: [],
+          location: "",
+          updated: "",
+        },
+        questions,
+        revision: "",
+      },
+    });
+  });
+  await page.goto("/?diary");
+  const editor = page.getByLabel("Diary entry", { exact: true });
+  await editor.fill("First entry");
+  await page.getByText("Save entry").click();
+  await expect(page.locator("p.story")).toHaveText("First entry");
+  const jump = page.getByLabel("Jump to date");
+  await jump.fill("2024-02-29");
+  await expect(jump).toHaveValue("2024-02-29");
+  await expect(page.getByText("No entry for this day.")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "2024-02-29, missing entry" }),
+  ).toBeVisible();
+  await page.getByText("Settings").click();
+  await page
+    .locator("input[type=file]")
+    .setInputFiles({
+      name: "Diary.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(
+        "Date,Entry,Last updated\n2023-01-01,First,\n2023-01-01,Second,",
+      ),
+    });
+  await page.locator("summary").click();
+  await page.getByText("Keep date").first().click();
+  await expect(
+    page.getByRole("button", { name: /Import .* entries/ }),
+  ).toBeDisabled();
+  await page.getByLabel("Move to").last().fill("2023-01-02");
+  await page.getByText("Import 2 entries").click();
+  await expect(page.locator("summary")).toHaveCount(0);
+  expect(entries.get("2023-01-02").text).toBe("Second");
+  await page.getByLabel("New question").fill("How many?");
+  await page.getByLabel("Response").selectOption("Number");
+  await page.getByText("Add question").click();
+  await page.getByText("Done").click();
+  await page.getByText("Today", { exact: true }).click();
+  await page.getByText("Edit", { exact: true }).click();
+  await page.getByLabel("How many?").fill("5");
+  await page.getByText("Save entry").click();
+  await expect(page.locator(".response p")).toHaveText("5");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});

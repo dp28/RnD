@@ -1,4 +1,5 @@
 import { grantSchema, manage, result } from "./manage";
+import { diaryRequest } from "./diary";
 import { setup, setupEnabled, callbackPath } from "./setup";
 import { ConfigStore, configMessage, type Routes } from "./config";
 import { bookRequest } from "./book";
@@ -125,7 +126,9 @@ export default {
         if (
           (["/api/config", "/api/setup", callbackPath].includes(url.pathname) &&
             request.method === "GET") ||
-          ((url.pathname === "/api/sync" || url.pathname === "/api/book") &&
+          ((url.pathname === "/api/diary" ||
+            url.pathname === "/api/sync" ||
+            url.pathname === "/api/book") &&
             (request.method === "POST" || request.method === "GET"))
         ) {
           const stub = env.HOUSEHOLD.get(env.HOUSEHOLD.idFromName("household"));
@@ -146,7 +149,7 @@ export default {
       headers.set("X-Frame-Options", "DENY");
       headers.set(
         "Permissions-Policy",
-        "camera=(), microphone=(), geolocation=()",
+        "camera=(), microphone=(), geolocation=(self)",
       );
       headers.set(
         "Content-Security-Policy",
@@ -195,6 +198,8 @@ export class Household {
     const path = new URL(request.url).pathname;
     if (path === "/api/setup" || path === callbackPath)
       return setup(request, this.env, this.ctx.storage, this.config);
+    if (path === "/api/diary")
+      return diaryRequest(request, this.env, this.ctx.storage);
     let routes: Routes;
     try {
       routes = this.config
