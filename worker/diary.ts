@@ -49,9 +49,62 @@ export async function diaryRequest(
   const params = new URL(req.url).searchParams;
   if (req.method === "POST" && req.headers.get("X-Diary-Owner") !== actor)
     return fail("Account changed. Reopen your diary.", 403);
-  try {
-    if (params.has("picker") && req.method === "POST")
+  if (params.has("picker") && req.method === "POST") {
+    try {
       return await picker(params, actor, storage);
+    } catch (e) {
+      // Never return provider messages, access tokens or media URLs to the client.
+      if (e instanceof PhotosError) {
+        if (
+          e.status === 401 ||
+          e.reason === "ACCESS_TOKEN_SCOPE_INSUFFICIENT"
+        ) {
+          await storage.delete("photos:" + actor);
+          return reply({
+            authorize: true,
+            error:
+              "Reconnect Google Photos and allow access to selected photos.",
+          });
+        }
+        if (
+          e.reason === "SERVICE_DISABLED" ||
+          e.reason === "accessNotConfigured"
+        )
+          return fail(
+            "Google Photos Picker API is disabled. Enable it in the Google Cloud project for RnD, then try again.",
+            403,
+          );
+        if (e.status === 429)
+          return fail(
+            "Google Photos has reached its request limit. Try again later.",
+            429,
+          );
+        if (e.status === 404 || e.status === 410)
+          return fail(
+            "Google Photos selection expired. Cancel and choose photos again.",
+            410,
+          );
+        if (e.status === 403)
+          return fail(
+            "Google Photos denied access. Check the Photos Picker API and your account permissions.",
+            403,
+          );
+        return fail(
+          "Google Photos could not " +
+            e.stage +
+            " (HTTP " +
+            e.status +
+            "). Try again.",
+          502,
+        );
+      }
+      return fail(
+        "Could not reach Google Photos. Try again or choose photos from your device.",
+        502,
+      );
+    }
+  }
+  try {
     const auth = await fetch("https://oauth2.googleapis.com/token", {
       signal: AbortSignal.timeout(12000),
       method: "POST",
@@ -228,6 +281,15 @@ export async function diaryRequest(
     );
   }
 }
+class PhotosError extends Error {
+  constructor(
+    readonly stage: string,
+    readonly status: number,
+    readonly reason?: string,
+  ) {
+    super(stage);
+  }
+}
 async function picker(
   params: URLSearchParams,
   actor: string,
@@ -239,23 +301,46 @@ async function picker(
   );
   if (!auth || auth.until < Date.now()) return reply({ authorize: true });
   const base = "https://photospicker.googleapis.com/v1/";
-  const call = (path: string, body?: object) =>
-    api(base + path, auth.token, body);
-  if (params.get("picker") === "start") {
-    const session = await call("sessions", {
-      pickingConfig: { maxItemCount: "16" },
+  const headers = { Authorization: "Bearer " + auth.token };
+  async function call(stage: string, path: string, body?: object) {
+    const response = await fetch(base + path, {
+      method: body ? "POST" : "GET",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(15000),
     });
+    const result = (await response.json().catch(() => null)) as any;
+    if (!response.ok) {
+      const error = result?.error;
+      throw new PhotosError(
+        stage,
+        response.status,
+        error?.details?.find((v: any) => v.reason)?.reason ??
+          error?.errors?.[0]?.reason,
+      );
+    }
+    return result;
+  }
+  if (params.get("picker") === "start") {
+    const session = await call("open the picker", "sessions", {});
+    if (!session?.id || !session.pickerUri?.startsWith("https://"))
+      throw Error();
     await storage.put(key, { ...auth, id: session.id });
     return reply({ url: session.pickerUri });
   }
   if (!auth.id) return fail("Start a new selection.");
   const id = encodeURIComponent(auth.id);
-  if (!(await call("sessions/" + id)).mediaItemsSet)
+  if (!(await call("check the selection", "sessions/" + id)).mediaItemsSet)
     return fail("Finish selecting in Google Photos first.");
-  const items = (await call("mediaItems?sessionId=" + id + "&pageSize=100"))
-    .mediaItems;
+  const page = await call(
+    "list your selection",
+    "mediaItems?sessionId=" + id + "&pageSize=100",
+  );
+  const items = page.mediaItems;
+  if (page.nextPageToken || items?.length > 16)
+    return fail("Select up to 16 photos. Cancel and choose again.");
   if (!items?.length || items.some((p: any) => p.type !== "PHOTO"))
-    return fail("Select still photos only.");
+    return fail("Select still photos only. Cancel and choose again.");
   const images = [];
   for (const p of items) {
     const url = new URL(p.mediaFile.baseUrl);
@@ -263,12 +348,13 @@ async function picker(
       url.protocol !== "https:" ||
       !url.hostname.endsWith(".googleusercontent.com")
     )
-      throw Error();
+      return fail("Google Photos returned an unsupported photo link.", 502);
     const r = await fetch(url + "=w640-h640", {
-      headers: { Authorization: "Bearer " + auth.token },
+      headers,
       redirect: "error",
+      signal: AbortSignal.timeout(15000),
     });
-    if (!r.ok) throw Error();
+    if (!r.ok) throw new PhotosError("download a preview", r.status);
     const bytes = new Uint8Array(await r.arrayBuffer());
     let s = "";
     for (let i = 0; i < bytes.length; i += 8192)

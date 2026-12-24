@@ -126,3 +126,85 @@ it("preserves multiline CSV text and isolates conflicts without changing dates",
     'A, "quote"\r\nline',
   ]);
 });
+
+function pickerFixture() {
+  const values = new Map<string, unknown>([
+    ["diary:" + actor, { id: "sheet" }],
+    ["photos:" + actor, { token: "private-token", until: Date.now() + 60000 }],
+  ]);
+  const storage = {
+    get: (k: string) => values.get(k),
+    put: (k: string, v: unknown) => values.set(k, v),
+    delete: (k: string) => values.delete(k),
+  } as unknown as DurableObjectStorage;
+  const google = vi.fn();
+  vi.stubGlobal("fetch", google);
+  const call = (step = "start") =>
+    diaryRequest(
+      new Request("https://app/api/diary?picker=" + step, {
+        method: "POST",
+        headers: { "X-RnD-Actor": actor, "X-Diary-Owner": actor },
+      }),
+      {} as Env,
+      storage,
+    );
+  return { call, google };
+}
+it("opens a Photos session and imports a selected preview", async () => {
+  const { call, google } = pickerFixture();
+  google
+    .mockResolvedValueOnce(
+      Response.json({
+        id: "abc",
+        pickerUri: "https://photospicker.google.com/session",
+      }),
+    )
+    .mockResolvedValueOnce(Response.json({ mediaItemsSet: true }))
+    .mockResolvedValueOnce(
+      Response.json({
+        mediaItems: [
+          {
+            type: "PHOTO",
+            mediaFile: { baseUrl: "https://lh3.googleusercontent.com/photo" },
+          },
+        ],
+      }),
+    )
+    .mockResolvedValueOnce(new Response("abc"));
+  expect(await (await call()).json()).toEqual({
+    url: "https://photospicker.google.com/session",
+  });
+  expect(google).toHaveBeenCalledWith(
+    "https://photospicker.googleapis.com/v1/sessions",
+    expect.objectContaining({ method: "POST", body: "{}" }),
+  );
+  expect(await (await call("finish")).json()).toEqual({
+    images: ["data:image/jpeg;base64,YWJj"],
+  });
+});
+it("identifies a disabled Photos API without leaking Google response data", async () => {
+  const { call, google } = pickerFixture();
+  google.mockResolvedValueOnce(
+    Response.json(
+      {
+        error: {
+          message: "private details",
+          details: [{ reason: "SERVICE_DISABLED" }],
+        },
+      },
+      { status: 403 },
+    ),
+  );
+  const res = await call();
+  expect(res.status).toBe(403);
+  const text = await res.text();
+  expect(text).toContain("Photos Picker API is disabled");
+  expect(text).not.toContain("private details");
+});
+it("requests reauthorization on revoked Photos access", async () => {
+  const { call, google } = pickerFixture();
+  google.mockResolvedValueOnce(new Response("", { status: 401 }));
+  expect(await (await call()).json()).toMatchObject({ authorize: true });
+  expect(await (await call()).json()).toEqual({ authorize: true });
+  expect(google).toHaveBeenCalledTimes(1);
+});
