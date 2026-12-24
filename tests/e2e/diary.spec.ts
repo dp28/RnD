@@ -48,16 +48,24 @@ test("private diary on mobile", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: "2024-02-29, missing entry" }),
   ).toBeVisible();
+  expect((await page.locator(".calendar").boundingBox())!.height).toBeLessThan(
+    150,
+  );
+  await page.getByLabel("Previous month").click();
+  await expect(jump).toHaveValue("2024-01-29");
+  await page.getByLabel("Month", { exact: true }).selectOption("3");
+  await expect(jump).toHaveValue("2024-03-29");
+  await page.getByRole("button", { name: "2024-03-31, missing entry" }).click();
+  await page.getByLabel("Next month").click();
+  await expect(jump).toHaveValue("2024-04-30");
   await page.getByText("Settings").click();
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "Diary.csv",
-      mimeType: "text/csv",
-      buffer: Buffer.from(
-        "Date,Entry,Last updated\n2023-01-01,First,\n2023-01-01,Second,",
-      ),
-    });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "Diary.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(
+      "Date,Entry,Last updated\n2023-01-01,First,\n2023-01-01,Second,",
+    ),
+  });
   await page.locator("summary").click();
   await page.getByText("Keep date").first().click();
   await expect(
