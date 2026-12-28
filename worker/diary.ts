@@ -1,3 +1,4 @@
+import { searchDiary, searchTerms } from "../src/diarySearch";
 import { entry, blank, mutation, question, type Entry } from "../src/diary";
 import { z } from "zod";
 import type { Env } from "./index";
@@ -140,6 +141,24 @@ export async function diaryRequest(
         token,
         body,
       );
+    const zone = params.get("zone") || "UTC";
+    const today = new Intl.DateTimeFormat("sv-SE", { timeZone: zone }).format(
+      new Date(),
+    );
+    if (req.method === "POST" && params.has("search")) {
+      const raw = await req.text();
+      if (raw.length > 2048) return fail("Search is too long.", 413);
+      const input = z
+        .object({ query: z.string().trim().min(1).max(160) })
+        .safeParse(JSON.parse(raw));
+      if (!input.success) return fail("Enter up to 160 characters.");
+      const terms = searchTerms(input.data.query);
+      if (!terms.length || terms.length > 12)
+        return fail("Enter between 1 and 12 search terms.");
+      // Skip the header and question row. Never load photo data for a search.
+      const { values = [] } = await sheet("/values/Diary!A3:B");
+      return reply({ matches: searchDiary(values, terms, today) });
+    }
     const {
       valueRanges: [index, settings],
     } = await sheet("/values:batchGet?ranges=Diary!A:A&ranges=Diary!B2:C2");
@@ -173,10 +192,6 @@ export async function diaryRequest(
         photos: photos.filter(Boolean).map((s: string) => JSON.parse(s)),
       });
     };
-    const zone = params.get("zone") || "UTC";
-    const today = new Intl.DateTimeFormat("sv-SE", { timeZone: zone }).format(
-      new Date(),
-    );
     const date = params.get("date") || today;
     if (!z.iso.date().safeParse(date).success || date > today)
       return fail("Choose today or an earlier date.");

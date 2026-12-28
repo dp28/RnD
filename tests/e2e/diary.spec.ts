@@ -58,7 +58,7 @@ test("private diary on mobile", async ({ page }) => {
   );
   await editor.fill("First entry");
   await page.getByText("Save entry").click();
-  await expect(page.locator("p.story")).toHaveText("First entry");
+  await expect(page.locator("article.story")).toHaveText("First entry");
   const jump = page.getByLabel("Jump to date");
   await jump.fill("2024-02-29");
   await expect(jump).toHaveValue("2024-02-29");
@@ -174,7 +174,9 @@ test("automatic location is optional and only requested on a new save", async ({
   async function save(text: string) {
     await editor.fill(text);
     await page.getByText("Save entry").click();
-    await expect(page.locator("p.story")).toHaveText(text, { timeout: 9000 });
+    await expect(page.locator("article.story")).toHaveText(text, {
+      timeout: 9000,
+    });
   }
   await expect(auto).toBeChecked();
   expect(await calls()).toBeNull();
@@ -210,4 +212,81 @@ test("automatic location is optional and only requested on a new save", async ({
   await save("Timed out");
   expect(records.get("2024-02-04").location).toBe("");
   expect(await calls()).toBe("3");
+});
+
+test("search opens the matching day, renders safe Markdown and preserves its source", async ({
+  page,
+}) => {
+  const text =
+    "## Coast\n\nA **long** _walk_ with [notes](https://example.org).\n\n- North\n- South\n\n![Photo](https://example.org/pixel.png)\n\n<script>bad()</script>";
+  const remote: string[] = [];
+  page.on("request", (req) => {
+    if (req.url().includes("example.org")) remote.push(req.url());
+  });
+  let lastQuery = "";
+  await page.route("**/api/diary?*", (route) => {
+    const req = route.request(),
+      params = new URL(req.url()).searchParams,
+      date = params.get("date");
+    if (params.has("search")) {
+      lastQuery = req.postDataJSON().query;
+      return route.fulfill({
+        json: {
+          matches:
+            lastQuery === "walk"
+              ? [{ date: "2024-03-05", excerpt: "A long walk with notes." }]
+              : [],
+        },
+      });
+    }
+    return route.fulfill({
+      json: {
+        actor: "user@example.com",
+        questions: [],
+        dates: ["2024-03-05"],
+        entry: {
+          date,
+          text: date === "2024-03-05" ? text : "",
+          location: "",
+          answers: {},
+          photos: [],
+          updated: "",
+        },
+      },
+    });
+  });
+  await page.goto("/?diary");
+  const open = page.getByRole("button", { name: "Search diary" });
+  await open.click();
+  const query = page.getByRole("searchbox");
+  await query.fill("missing");
+  await query.press("Enter");
+  await expect(page.getByText("No matching days.")).toBeVisible();
+  await query.fill("walk");
+  await query.press("Enter");
+  await expect(page.locator(".search-results mark")).toHaveText("walk");
+  await page.locator(".search-results button").click();
+  await expect(page.getByLabel("Jump to date")).toHaveValue("2024-03-05");
+  const story = page.locator("article.story");
+  await expect(story.locator("h2")).toHaveText("Coast");
+  await expect(story.locator("strong")).toHaveText("long");
+  await expect(story.locator("em")).toHaveText("walk");
+  await expect(story.locator("li")).toHaveCount(2);
+  await expect(story.locator("a")).toHaveAttribute(
+    "rel",
+    "noopener noreferrer",
+  );
+  await expect(story.locator("script,img")).toHaveCount(0);
+  expect(remote).toEqual([]);
+  await page.getByText("Edit", { exact: true }).click();
+  await expect(page.getByLabel("Diary entry", { exact: true })).toHaveValue(
+    text,
+  );
+  await open.click();
+  await expect(query).toHaveValue("walk");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
 });

@@ -142,6 +142,10 @@ Open **Diary** in the sidebar or visit `/?diary`. Configure [Google OAuth setup]
 5. The dated Google Photos link searches for the displayed calendar day. On Android it targets Chrome because the Photos app may discard the query. **Web link** is the ordinary HTTPS alternative. The separate Google Photos Picker opens your library and does not accept a date filter.
 6. To attach images, select **Choose photos**, authorize Google Photos when prompted, open the picker, complete the selection and import it. Alternatively, **From device** opens your device’s image chooser without needing Picker API access. Save the entry to keep up to 16 compressed previews. Originals stay with their source.
 
+Use the magnifying glass in Diary to search saved entry text across dates. Search is case-insensitive and requires all words. Double quotes group an exact phrase. Results show newest days first. Select a day to read it and reopen search to return to the results. Queries are sent in a private POST body. Search reads the date and entry columns only and does not persist a separate search index.
+
+The reading view displays Markdown. Editing preserves the original source. Raw HTML is disabled and Markdown images show their alternative text so external hosts cannot track diary views. Use the photo controls for private images.
+
 The diary uses the owner's Drive authorization. Leave sharing restricted and keep the Diary tab, header, question row and column order intact. If Drive reports sharing, the app blocks access. The app cannot prevent readers granted direct access through Drive from seeing the file. Never add the diary to Config or share it with the shopping service account.
 
 The Worker stores per-account spreadsheet IDs and OAuth refresh credentials in Durable Object storage. Photos access tokens also reside there with a short application expiry. Treat deployment and storage administrators as trusted. The app does not provide end-to-end encryption. Diary responses bypass the offline cache and entries are not written to browser storage. Close the diary before handing over a device. Saving and loading require connectivity.
