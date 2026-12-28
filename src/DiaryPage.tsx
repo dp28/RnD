@@ -1,5 +1,13 @@
-import { useEffect, useState, useRef } from "react";
 import {
+  lazy,
+  Suspense,
+  type FormEvent,
+  useEffect,
+  useState,
+  useRef,
+} from "react";
+import {
+  Search,
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
@@ -26,6 +34,7 @@ import {
   type Question,
 } from "./diary";
 import { parseDiaryCSV, review } from "./diaryImport";
+import { searchTerms, type DiaryMatch } from "./diarySearch";
 import "./diary.css";
 
 type Snapshot = {
@@ -39,11 +48,18 @@ type Snapshot = {
   revision: string;
 };
 const setup = (feature: string) => "/api/setup?feature=" + feature;
-async function api(date: string, actor?: string, body?: unknown, picker = "") {
+async function api(
+  date: string,
+  actor?: string,
+  body?: unknown,
+  picker = "",
+  search = false,
+) {
   const params = new URLSearchParams({
     date,
     zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   });
+  if (search) params.set("search", "1");
   if (picker) params.set("picker", picker);
   const r = await fetch("/api/diary?" + params, {
     cache: "no-store",
@@ -59,9 +75,137 @@ async function api(date: string, actor?: string, body?: unknown, picker = "") {
     error?: string;
     images: string[];
     authorize?: boolean;
+    matches: DiaryMatch[];
   };
   if (!r.ok) throw Error(data.error || "Check your connection.");
   return data;
+}
+const DiaryStory = lazy(() => import("./DiaryStory"));
+
+function DiarySearch({
+  actor,
+  date,
+  choose,
+  open,
+  close,
+}: {
+  open: boolean;
+  close: () => void;
+  actor: string;
+  date: string;
+  choose: (day: string) => boolean;
+}) {
+  const [query, setQuery] = useState("");
+
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState("");
+  const [results, setResults] = useState<DiaryMatch[]>();
+  const [limit, setLimit] = useState(30);
+  const terms = searchTerms(query);
+  function highlight(text: string) {
+    const escaped = terms.map((term) =>
+      term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+    );
+    return text
+      .split(new RegExp("(" + escaped.join("|") + ")", "iu"))
+      .map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part));
+  }
+  async function search(e: FormEvent) {
+    e.preventDefault();
+    if (!terms.length || working) return;
+    setWorking(true);
+    setError("");
+    setResults(undefined);
+    setLimit(30);
+    try {
+      const data = await api(date, actor, { query }, "", true);
+      setResults(data.matches);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not search the diary.",
+      );
+    } finally {
+      setWorking(false);
+    }
+  }
+  return (
+    <div className="diary-search">
+      {open && (
+        <div className="search-panel">
+          <form role="search" onSubmit={search}>
+            <input
+              autoFocus
+              type="search"
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={160}
+              aria-label="Search entries"
+              placeholder="Search entries"
+              value={query}
+              disabled={working}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setResults(undefined);
+                setError("");
+              }}
+            />
+            <button
+              type="submit"
+              className="solid"
+              disabled={working || !terms.length}
+            >
+              Search
+            </button>
+            <button
+              type="button"
+              aria-label="Close search"
+              onClick={() => close()}
+            >
+              <X size={18} />
+            </button>
+          </form>
+          <small role="status">
+            {working
+              ? "Searching…"
+              : results
+                ? results.length === 0
+                  ? "No matching days."
+                  : results.length +
+                    " matching " +
+                    (results.length === 1 ? "day" : "days")
+                : "Matches all words. Use quotes for an exact phrase."}
+          </small>
+          {error && <p role="alert">{error}</p>}
+          <div className="search-results">
+            {results?.slice(0, limit).map((match) => (
+              <button
+                key={match.date}
+                aria-current={match.date === date ? "date" : undefined}
+                onClick={() => {
+                  if (choose(match.date)) close();
+                }}
+              >
+                <time dateTime={match.date}>
+                  {new Date(match.date + "T12:00").toLocaleDateString("en-GB", {
+                    weekday: "short",
+                    day: "numeric",
+                    month: "long",
+                    year: "numeric",
+                  })}
+                </time>
+                <span>{highlight(match.excerpt)}</span>
+              </button>
+            ))}
+            {results && results.length > limit && (
+              <button onClick={() => setLimit(limit + 30)}>
+                Show more days
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 function Calendar({
   date,
@@ -393,6 +537,8 @@ export function Diary() {
     [date, setDate] = useState(today),
     [draft, edit] = useState<Entry>(),
     [settings, configure] = useState(false),
+    [searchOpen, setSearchOpen] = useState(false),
+    [searchRevision, refreshSearch] = useState(0),
     [error, warn] = useState(""),
     [autoLocate, setAutoLocate] = useState(true),
     [locationNote, setLocationNote] = useState(""),
@@ -432,6 +578,8 @@ export function Diary() {
       if (op) {
         await api(day, data?.actor, op);
         saved = true;
+        refreshSearch((n) => n + 1);
+        setSearchOpen(false);
       }
       const next: Snapshot = await api(day);
       set(next);
@@ -524,7 +672,10 @@ export function Diary() {
       setLocationNote("Saved without a location. Edit to add one.");
   }
   const choose = (day: string) => {
-    if (day !== date && leave()) void load(day);
+    if (day === date) return true;
+    if (!leave()) return false;
+    void load(day);
+    return true;
   };
   return (
     <div className="diary">
@@ -537,6 +688,17 @@ export function Diary() {
         <small title={data?.actor}>
           <LockKeyhole size={14} /> Private
         </small>
+        {entry && !settings && (
+          <button
+            aria-label="Search diary"
+            aria-expanded={searchOpen}
+            disabled={busy}
+            title="Search diary"
+            onClick={() => setSearchOpen(!searchOpen)}
+          >
+            <Search size={19} />
+          </button>
+        )}
         {entry && (
           <button
             disabled={busy}
@@ -545,6 +707,7 @@ export function Diary() {
                 if (!settings) edit(undefined);
                 else if (date === today() && !data?.dates.includes(date))
                   edit(data?.entry);
+                setSearchOpen(false);
                 configure(!settings);
                 warn("");
               }
@@ -600,6 +763,14 @@ export function Diary() {
             />
           ) : (
             <>
+              <DiarySearch
+                key={data.actor + ":" + searchRevision}
+                date={date}
+                actor={data.actor}
+                choose={choose}
+                open={searchOpen}
+                close={() => setSearchOpen(false)}
+              />
               <Calendar date={date} dates={data.dates} select={choose} />
               <section>
                 <div className="line">
@@ -644,13 +815,14 @@ export function Diary() {
                     value={entry.text}
                     onChange={(e) => patch({ text: e.target.value })}
                   />
+                ) : entry.text ? (
+                  <Suspense fallback={<p className="story">Loading entry…</p>}>
+                    <DiaryStory text={entry.text} />
+                  </Suspense>
                 ) : (
-                  <p className="story">
-                    {entry.text ||
-                      (!data.dates.includes(date)
-                        ? "No entry for this day."
-                        : "")}
-                  </p>
+                  !data.dates.includes(date) && (
+                    <p className="story">No entry for this day.</p>
+                  )
                 )}
                 {draft ? (
                   <>

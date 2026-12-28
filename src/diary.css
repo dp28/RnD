@@ -271,3 +271,126 @@
   height: 18px;
   accent-color: var(--green);
 }
+@media (max-width: 420px) {
+  .diary header.line {
+    gap: 3px;
+  }
+  .diary header button,
+  .diary header a {
+    padding-inline: 5px;
+  }
+}
+@media (max-width: 355px) {
+  .diary header.line > svg {
+    display: none;
+  }
+  .diary header h1 {
+    font-size: 24px;
+  }
+}
+.diary article.story {
+  white-space: normal;
+  min-height: 0;
+}
+.diary .story :is(p, ul, ol, pre, blockquote) {
+  margin: 0.75em 0;
+}
+.diary .story :is(p, li) {
+  white-space: pre-line;
+}
+.diary .story :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1em 0 0.4em;
+  line-height: 1.25;
+  font-weight: 600;
+}
+.diary .story h1 {
+  font-size: 1.5em;
+}
+.diary .story h2 {
+  font-size: 1.3em;
+}
+.diary .story a {
+  display: inline;
+  font: inherit;
+  color: var(--green);
+  text-decoration: underline;
+  padding: 0;
+}
+.diary .story :is(ol, ul) {
+  padding-left: 1.4em;
+}
+.diary .story blockquote {
+  border-left: 3px solid var(--green);
+  padding-left: 1em;
+}
+.diary .story code {
+  background: var(--input);
+  font-size: 0.85em;
+  padding: 2px 4px;
+}
+.diary .story pre,
+.diary .table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.diary .story pre {
+  background: var(--input);
+  padding: 10px;
+  border-radius: 8px;
+}
+.diary .story table {
+  border-collapse: collapse;
+  font-size: 0.9em;
+}
+.diary .story :is(td, th) {
+  border: 1px solid var(--line);
+  padding: 5px 9px;
+}
+.diary .story input[type="checkbox"] {
+  display: inline;
+  width: auto;
+}
+.diary .story .task-list-item {
+  list-style: none;
+}
+.diary .search-panel {
+  padding: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 16px;
+  margin-top: 8px;
+}
+.diary .search-panel form {
+  display: flex;
+  gap: 6px;
+}
+.diary .search-panel small {
+  padding: 8px 4px 2px;
+}
+.diary .search-results {
+  max-height: 45vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.diary .search-results button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  line-height: 1.5;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.diary .search-results time {
+  display: block;
+}
+.diary .search-results span {
+  font-weight: 400;
+  color: var(--text);
+}
+.diary .search-results mark {
+  color: #352b0a;
+  background: #ffe29b;
+}
+.diary .search-results [aria-current="date"] {
+  background: var(--green-soft);
+}

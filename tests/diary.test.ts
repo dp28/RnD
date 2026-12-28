@@ -208,3 +208,67 @@ it("requests reauthorization on revoked Photos access", async () => {
   expect(await (await call()).json()).toEqual({ authorize: true });
   expect(google).toHaveBeenCalledTimes(1);
 });
+
+import { searchDiary, searchTerms } from "../src/diarySearch";
+
+it("searches literal words and phrases regardless of case, skipping future dates", () => {
+  const rows = [
+    ["2024-01-01", "A walk by **Lake** View. Rain."],
+    ["2024-02-29", "RAIN! A walk by Lake\nView."],
+    ["2024-03-01", "A walk by Lake Hill View."],
+    ["2024-03-02", "Lake View and rain."],
+    [],
+    ["2023-04-01", "C++ [.*]"],
+  ];
+  const results = searchDiary(
+    rows,
+    searchTerms('rain "lake view"'),
+    "2024-03-01",
+  );
+  expect(results.map((r) => r.date)).toEqual(["2024-02-29", "2024-01-01"]);
+  expect(searchDiary(rows, searchTerms("c++ [.*]"), "2024-03-01")).toEqual([
+    { date: "2023-04-01", excerpt: "C++ [.*]" },
+  ]);
+});
+it("only searches the actor's private text columns and returns short uncached matches", async () => {
+  const search = (owner = actor) =>
+    new Request("https://app/api/diary?search=1", {
+      method: "POST",
+      headers: { "X-RnD-Actor": actor, "X-Diary-Owner": owner },
+      body: JSON.stringify({ query: "target" }),
+    });
+  const { google } = fixture();
+  const storage = {
+    get: (key: string) =>
+      key === "diary:" + actor ? { id: "onlyA", refresh: "s" } : undefined,
+  } as unknown as DurableObjectStorage;
+  expect(
+    (await diaryRequest(search("other@example.com"), {} as Env, storage))
+      .status,
+  ).toBe(403);
+  expect(google).not.toHaveBeenCalled();
+  const original = google.getMockImplementation()!;
+  google.mockImplementation(async (url) =>
+    url.endsWith("/values/Diary!A3:B")
+      ? Response.json({
+          values: [
+            ["2023-01-02", "no match"],
+            ["2024-01-01", "a".repeat(400) + " Target " + "b".repeat(400)],
+          ],
+        })
+      : original(url),
+  );
+  const response = await diaryRequest(search(), {} as Env, storage);
+  expect(response.headers.get("cache-control")).toContain("no-store");
+  const { matches } = (await response.json()) as any;
+  expect(matches).toHaveLength(1);
+  expect(matches[0].date).toBe("2024-01-01");
+  expect(matches[0].excerpt).toContain("Target");
+  expect(matches[0].excerpt.length).toBeLessThan(150);
+  expect(google.mock.calls.every(([url]) => !url.includes("target"))).toBe(
+    true,
+  );
+  const locked = fixture(true);
+  expect((await diaryRequest(search(), {} as Env, storage)).status).toBe(403);
+  expect(locked.google).toHaveBeenCalledTimes(2);
+});
