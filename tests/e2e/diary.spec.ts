@@ -63,22 +63,29 @@ test("private diary on mobile", async ({ page }) => {
   await jump.fill("2024-02-29");
   await expect(jump).toHaveValue("2024-02-29");
   const photos = page.getByRole("link", { name: /^Google Photos/ });
-  await expect(photos).toHaveText("Google Photos · February 29, 2024");
   async function checkSearch(day: string) {
-    const url = "https://photos.google.com/search/" + day;
-    if (await page.evaluate(() => /Android/i.test(navigator.userAgent))) {
-      await expect(photos).toHaveAttribute(
-        "href",
-        "intent://photos.google.com/search/" +
-          day +
-          "#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=" +
-          encodeURIComponent(url) +
-          ";end",
-      );
-      await expect(page.getByText("Web link")).toHaveAttribute("href", url);
-    } else await expect(photos).toHaveAttribute("href", url);
+    await expect(photos).toHaveText("Google Photos · " + day);
+    await expect(photos).toHaveAttribute(
+      "href",
+      "https://photos.google.com/search/" + day,
+    );
   }
-  await checkSearch("February%2029%202024");
+  await checkSearch("2024-02-29");
+  // Intercept the new tab so this test never contacts a real photo library.
+  await page
+    .context()
+    .route("https://photos.google.com/**", (route) =>
+      route.fulfill({ contentType: "text/html", body: "Search destination" }),
+    );
+  const [destination] = await Promise.all([
+    page.context().waitForEvent("page"),
+    photos.click(),
+  ]);
+  await expect(destination).toHaveURL(
+    "https://photos.google.com/search/2024-02-29",
+  );
+  await destination.close();
+  await page.bringToFront();
   await expect(page.getByText("No entry for this day.")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "2024-02-29, missing entry" }),
@@ -91,9 +98,10 @@ test("private diary on mobile", async ({ page }) => {
   await page.getByLabel("Month", { exact: true }).selectOption("3");
   await expect(jump).toHaveValue("2024-03-29");
   await page.getByRole("button", { name: "2024-03-31, missing entry" }).click();
-  await checkSearch("March%2031%202024");
+  await checkSearch("2024-03-31");
   await page.getByLabel("Next month").click();
   await expect(jump).toHaveValue("2024-04-30");
+  await checkSearch("2024-04-30");
   await page.getByText("Settings").click();
   await page.locator("input[type=file]").setInputFiles({
     name: "Diary.csv",

@@ -343,6 +343,33 @@ async function thumbnail(src: string) {
   }
   throw Error("Photo is too large.");
 }
+function PhotoSearch({ date }: { date: string }) {
+  const [feedback, setFeedback] = useState("");
+  async function copyDate() {
+    try {
+      await navigator.clipboard.writeText(date);
+      setFeedback("Date copied");
+    } catch {
+      setFeedback("Search Google Photos for " + date);
+    }
+  }
+  return (
+    <div className="line">
+      <a
+        href={"https://photos.google.com/search/" + date}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Google Photos · {date} <ExternalLink size={14} />
+      </a>
+      <button type="button" onClick={copyDate}>
+        Copy date
+      </button>
+      {feedback && <small role="status">{feedback}</small>}
+    </div>
+  );
+}
+
 function Photos({
   entry,
   actor,
@@ -609,26 +636,7 @@ export function Diary() {
     void load();
   }, []);
   const entry = draft || data?.entry;
-  // Use the selected calendar day, independent of device timezone and save time.
-  const photosDay = new Date(date + "T00:00:00Z").toLocaleDateString("en-US", {
-    timeZone: "UTC",
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-  });
   const patch = (v: Partial<Entry>) => edit((old) => old && { ...old, ...v });
-  const searchUrl =
-    "https://photos.google.com/search/" +
-    encodeURIComponent(photosDay.replace(",", ""));
-  const android = /Android/i.test(navigator.userAgent);
-  // Android App Links may route a web search to the Photos home screen.
-  const browserSearch = android
-    ? "intent://" +
-      searchUrl.slice("https://".length) +
-      "#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=" +
-      encodeURIComponent(searchUrl) +
-      ";end"
-    : searchUrl;
   const photos = (q?: string) =>
     entry &&
     data && (
@@ -793,18 +801,7 @@ export function Diary() {
                     </button>
                   )}
                 </div>
-                <a
-                  href={browserSearch}
-                  target={android ? undefined : "_blank"}
-                  rel="noreferrer"
-                >
-                  Google Photos · {photosDay} <ExternalLink size={14} />
-                </a>
-                {android && (
-                  <a href={searchUrl} target="_blank" rel="noreferrer">
-                    Web link
-                  </a>
-                )}
+                <PhotoSearch key={date} date={date} />
                 {photos()}
                 {draft ? (
                   <textarea
